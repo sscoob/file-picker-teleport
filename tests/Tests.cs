@@ -1,0 +1,208 @@
+using System;
+using System.Diagnostics;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace FilePickerTeleport
+{
+    internal static class Tests
+    {
+        [DllImport("user32")] private static extern bool EnumWindows(FileDialogFiller.WindowCallback cb, IntPtr param);
+        [DllImport("user32")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
+        [DllImport("user32")] private static extern bool IsWindowEnabled(IntPtr hwnd);
+        [DllImport("user32", EntryPoint = "SendMessageTimeoutW")]
+        private static extern IntPtr Selection(IntPtr hwnd, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+        [DllImport("user32")] private static extern bool IsWindowVisible(IntPtr hwnd);
+        [StructLayout(LayoutKind.Sequential)]
+        private struct GuiInfo
+        {
+            public int Size, Flags;
+            public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+            public int Left, Top, Right, Bottom;
+        }
+        [DllImport("user32")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo info);
+        [DllImport("user32")] private static extern bool PostThreadMessage(uint thread, uint msg, IntPtr w, IntPtr l);
+        [DllImport("user32")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+        [DllImport("user32")] private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+        [DllImport("user32")] private static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+        [DllImport("user32", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
+        private static extern IntPtr Read(IntPtr hwnd, uint msg, IntPtr w, StringBuilder text, uint flags, uint timeout, out IntPtr result);
+        [DllImport("shell32", PreserveSig = false)]
+        private static extern void SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, [MarshalAs(UnmanagedType.LPWStr)] out string path);
+
+        private static void Check(bool condition, string name)
+        {
+            if (!condition) throw new InvalidOperationException(name);
+        }
+
+        private static string Make(string root, string relative)
+        {
+            string path = Path.Combine(root, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, "fixture");
+            return path;
+        }
+
+        private static void Scanner(string root)
+        {
+            string[] included = { "new.txt", @"sub\written.txt", @"sub\other.txt", @"a\b\c\d\e\depth.txt" };
+            DateTime baseline = DateTime.UtcNow.AddDays(-10);
+            for (int i = 0; i < included.Length; i++)
+            {
+                string path = Make(root, included[i]);
+                File.SetCreationTimeUtc(path, baseline.AddHours(-i));
+                File.SetLastWriteTimeUtc(path, i == 0 ? baseline.AddDays(30) : baseline.AddHours(-i - 1));
+                if (i == 1) File.SetLastWriteTimeUtc(path, baseline.AddHours(1));
+            }
+            foreach (string name in new[] { "sub/empty.tmp", "test.PART", "t.crdownload", "t.partial", "t.download", "t.opdownload",
+                "t.url", "t.lnk", "~$lock", "Thumbs.db", "desktop.ini", ".dot/a", "__pycache__/a", "node_modules/a", "$RECYCLE.BIN/a",
+                "repo/.git", "repo/a", "repo2/.git/config", "repo2/a", "a/b/c/d/e/f/too-deep" })
+                Make(root, name);
+            Directory.CreateDirectory(Path.Combine(root, ".git"));
+            File.WriteAllText(Path.Combine(root, "empty"), "");
+            File.SetAttributes(Make(root, "hidden"), FileAttributes.Hidden);
+            File.SetAttributes(Make(root, "system"), FileAttributes.System);
+            Make(root, "hidden-dir/item");
+            File.SetAttributes(Path.Combine(root,"hidden-dir"), FileAttributes.Hidden);
+            string[] roots = { null, "\0", Path.Combine(root, "missing"), root, root + "\\", Path.Combine(root, "sub") };
+            // This junction points back into the fixture. Remove only the link before recursive cleanup.
+            string link = Path.Combine(root, "loop");
+            var mklink = new ProcessStartInfo("cmd.exe", "/d /c mklink /J \"" + link + "\" \"" + root + "\"")
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+            List<RecentFile> all;
+            using (Process proc = Process.Start(mklink))
+            {
+                if (!proc.WaitForExit(3000)) { proc.Kill(); throw new TimeoutException("fixture junction"); }
+                Check(proc.ExitCode == 0, "fixture junction");
+            }
+            try { all = RecentFiles.Find(roots, 99, TimeSpan.FromSeconds(2)); }
+            finally { Directory.Delete(link); }
+            Check(all.Select(f => f.Path).SequenceEqual(new[] { included[1], included[0], included[2], included[3] }
+                .Select(p => Path.Combine(root, p))), "scanner filtering, ordering, deduplication");
+            Check(all[1].WhenUtc == baseline, "future timestamp fallback");
+            Check(RecentFiles.Find(roots, 2, TimeSpan.FromSeconds(2)).Count == 2, "top two");
+            Check(RecentFiles.Find(roots, 5, TimeSpan.Zero).Count == 0, "zero budget");
+        }
+
+        private static void Dialog(string kind, string path)
+        {
+            var info = new ProcessStartInfo(Application.ExecutablePath, "--dialog " + kind + " \"" + path + "\"")
+                { UseShellExecute = false, CreateNoWindow = true };
+            using (Process child = Process.Start(info))
+            {
+                try
+                {
+                    IntPtr window = IntPtr.Zero;
+                    var timer = Stopwatch.StartNew();
+                    while (window == IntPtr.Zero && timer.ElapsedMilliseconds < 8000 && !child.HasExited)
+                    {
+                        EnumWindows(delegate(IntPtr hwnd, IntPtr unused)
+                        {
+                            int pid;
+                            GetWindowThreadProcessId(hwnd, out pid);
+                            if (pid != child.Id || !IsWindowVisible(hwnd) || FileDialogFiller.ClassName(hwnd) != "#32770") return true;
+                            window = hwnd;
+                            return false;
+                        }, IntPtr.Zero);
+                        Thread.Sleep(40);
+                    }
+                    Check(window != IntPtr.Zero, kind + " dialog startup");
+                    bool positive = kind != "message" && kind != "other";
+                    if (positive)
+                    {
+                        while (!FileDialogFiller.IsFileDialog(window) && timer.ElapsedMilliseconds < 4000) Thread.Sleep(50);
+                    }
+                    Check(FileDialogFiller.IsFileDialog(window) == positive, kind + " detection");
+                    SetForegroundWindow(window);
+                    Check(FileDialogFiller.Fill(window, path) == positive, kind + " fill");
+                    if (positive)
+                    {
+                        string expected = kind == "folder" ? Path.GetDirectoryName(path) : path;
+                        int owner;
+                        var gui = new GuiInfo { Size = Marshal.SizeOf(typeof(GuiInfo)) };
+                        Check(GetGUIThreadInfo(GetWindowThreadProcessId(window, out owner), ref gui), kind + " focus query");
+                        bool found = false;
+                        FileDialogFiller.EnumChildWindows(window, delegate(IntPtr h, IntPtr unused)
+                        {
+                            if (FileDialogFiller.ClassName(h) != "Edit") return true;
+                            var actual = new StringBuilder(1024);
+                            IntPtr result;
+                            Read(h, 13, new IntPtr(actual.Capacity), actual, 2, 250, out result);
+                            if (actual.ToString() == expected && h == gui.Focus)
+                            {
+                                IntPtr range;
+                                Check(Selection(h, 0xb0, IntPtr.Zero, IntPtr.Zero, 2, 250, out range) != IntPtr.Zero &&
+                                    range.ToInt64() == (expected.Length | expected.Length << 16), kind + " caret at end");
+                                found = true;
+                            }
+                            return true;
+                        }, IntPtr.Zero);
+                        Check(found, kind + " independent readback");
+                    }
+                    if (kind == "other")
+                    {
+                        int owner;
+                        PostThreadMessage(GetWindowThreadProcessId(window, out owner), 0x12, IntPtr.Zero, IntPtr.Zero);
+                    }
+                    else if (kind == "message") PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);
+                    else
+                    {
+                        int id = kind == "open" ? 1 : 2;
+                        IntPtr button = GetDlgItem(window, id);
+                        var ready = Stopwatch.StartNew();
+                        while (!IsWindowEnabled(button) && ready.ElapsedMilliseconds < 2000) Thread.Sleep(40);
+                        Check(IsWindowEnabled(button), kind + " button availability");
+                        Check(PostMessage(button, 0xf5, IntPtr.Zero, IntPtr.Zero), kind + " click");
+                    }
+                    Check(child.WaitForExit(5000) && child.ExitCode == 0, kind + " dialog result");
+                    Console.WriteLine(kind + " passed");
+                }
+                finally
+                {
+                    if (!child.HasExited) { child.Kill(); child.WaitForExit(3000); }
+                }
+            }
+        }
+
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            try
+            {
+                if (args.Length == 3 && args[0] == "--dialog") return DialogHost.Run(args[1], args[2]);
+                if (args.Contains("--benchmark"))
+                {
+                    Guid id = new Guid("374DE290-123F-4565-9164-39C4925E467B");
+                    string downloads;
+                    SHGetKnownFolderPath(ref id, 0, IntPtr.Zero, out downloads);
+                    var roots = new List<string> { downloads };
+                    foreach (Environment.SpecialFolder folder in new[] { Environment.SpecialFolder.MyVideos, Environment.SpecialFolder.MyPictures,
+                        Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.DesktopDirectory }) roots.Add(Environment.GetFolderPath(folder));
+                    var timer = Stopwatch.StartNew();
+                    RecentFiles.Find(roots, 5, TimeSpan.FromSeconds(2));
+                    Console.WriteLine(timer.ElapsedMilliseconds + " ms");
+                    return 0;
+                }
+                string root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "Teleport-" + Guid.NewGuid().ToString("N"))).FullName;
+                try
+                {
+                    Scanner(root);
+                    Console.WriteLine("Scanner passed");
+                    if (!args.Contains("--no-ui"))
+                    {
+                        string path = Make(root, "sample \u65e5 \u03bb.txt");
+                        foreach (string kind in new[] { "open", "save", "folder", "legacy", "message", "other" }) Dialog(kind, path);
+                    }
+                }
+                finally { Directory.Delete(root, true); }
+                return 0;
+            }
+            catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+        }
+    }
+}
