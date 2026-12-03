@@ -1,0 +1,89 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+
+namespace FilePickerTeleport
+{
+    internal enum Placement { OverWindow, MiddleOfScreen, BottomOfScreen }
+
+    internal static class Native
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Rect { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MonitorInfo { public int Size; public Rect Monitor, Work; public int Flags; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Size { public int Width, Height; }
+
+        [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItemImageFactory
+        {
+            [PreserveSig] int GetImage(Size size, int flags, out IntPtr bitmap);
+        }
+
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static extern bool SetForegroundWindow(IntPtr window);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static extern bool UnregisterHotKey(IntPtr window, int id);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+        [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+        [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+        [DllImport("gdi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool DeleteObject(IntPtr handle);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern int SHCreateItemFromParsingName(string path, IntPtr context, [MarshalAs(UnmanagedType.LPStruct)] Guid id, out IShellItemImageFactory item);
+
+        public static void DarkTitleBar(IntPtr window)
+        {
+            const int immersiveDarkMode = 20;
+            int on = 1;
+            DwmSetWindowAttribute(window, immersiveDarkMode, ref on, sizeof(int)); // Ignored before Windows 10 2004.
+        }
+
+        // Places window relative to target, kept inside target's monitor.
+        public static void Place(IntPtr window, IntPtr target, Placement placement)
+        {
+            const uint nearest = 2, noSizeNoZOrderNoActivate = 0x15;
+            var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+            if (!GetMonitorInfo(MonitorFromWindow(target, nearest), ref info)) return;
+            Rect area = info.Work, over, own;
+            if (placement != Placement.OverWindow || !GetWindowRect(target, out over)) over = area;
+            // Twice: landing on a monitor with another DPI resizes the window.
+            for (int i = 0; i < 2; i++)
+            {
+                if (!GetWindowRect(window, out own)) return;
+                int w = own.Right - own.Left, h = own.Bottom - own.Top;
+                int x = Math.Max(area.Left, Math.Min((over.Left + over.Right - w) / 2, area.Right - w));
+                int wanted = placement == Placement.BottomOfScreen ? area.Bottom - 2 * h : (over.Top + over.Bottom - h) / 2;
+                int y = Math.Max(area.Top, Math.Min(wanted, area.Bottom - h));
+                SetWindowPos(window, IntPtr.Zero, x, y, 0, 0, noSizeNoZOrderNoActivate);
+            }
+        }
+
+        // Thumbnail, or the file type icon. Null when Windows has neither.
+        public static BitmapSource Thumbnail(string path, bool iconOnly, int pixels)
+        {
+            const int resizeToFit = 0, icon = 4;
+            IShellItemImageFactory item;
+            if (SHCreateItemFromParsingName(path, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out item) != 0) return null;
+            IntPtr bitmap = IntPtr.Zero;
+            try
+            {
+                if (item.GetImage(new Size { Width = pixels, Height = pixels }, iconOnly ? icon : resizeToFit, out bitmap) != 0) return null;
+                BitmapSource image = Imaging.CreateBitmapSourceFromHBitmap(bitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                image.Freeze();
+                return image;
+            }
+            finally
+            {
+                if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
+                Marshal.ReleaseComObject(item);
+            }
+        }
+    }
+}

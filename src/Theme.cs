@@ -1,0 +1,79 @@
+namespace FilePickerTeleport
+{
+    internal static class Theme
+    {
+        private const string Ns = " xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'";
+
+        // Black, white, one accent.
+        private const string Resources = @"
+  <SolidColorBrush x:Key='Accent' Color='#FF5C1A'/>
+  <SolidColorBrush x:Key='Soft' Color='#A3A3A3'/>
+  <Style TargetType='TextBlock'><Setter Property='Foreground' Value='White'/><Setter Property='FontFamily' Value='Segoe UI'/><Setter Property='FontSize' Value='14'/></Style>
+  <Style TargetType='Button'>
+    <Setter Property='Foreground' Value='White'/><Setter Property='FontFamily' Value='Segoe UI'/><Setter Property='FontSize' Value='14'/>
+    <Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+    <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+      <Border x:Name='B' Background='#1C1C1C' BorderBrush='#3A3A3A' BorderThickness='1' CornerRadius='8' Padding='14,8'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#2A2A2A'/></Trigger>
+        <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#FF5C1A'/></Trigger>
+        <Trigger Property='IsEnabled' Value='False'><Setter TargetName='B' Property='Opacity' Value='0.4'/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType='ListBoxItem'>
+    <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+    <Setter Property='HorizontalContentAlignment' Value='Stretch'/>
+    <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListBoxItem'>
+      <Border x:Name='B' Background='Transparent' BorderBrush='Transparent' BorderThickness='3,0,0,0' CornerRadius='6' Padding='9,7'><ContentPresenter/></Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property='IsSelected' Value='True'><Setter TargetName='B' Property='Background' Value='#1F1F1F'/><Setter TargetName='B' Property='BorderBrush' Value='#FF5C1A'/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType='ListBox'><Setter Property='Background' Value='Transparent'/><Setter Property='BorderThickness' Value='0'/><Setter Property='Foreground' Value='White'/><Setter Property='ScrollViewer.HorizontalScrollBarVisibility' Value='Disabled'/></Style>";
+
+        public const string Popup = "<Border" + Ns + @" Background='#0B0B0B' BorderBrush='#333333' BorderThickness='1' CornerRadius='14' Padding='12'>
+<Border.Resources>" + Resources + @"</Border.Resources>
+<DockPanel>
+  <TextBlock x:Name='Title' DockPanel.Dock='Top' FontSize='16' FontWeight='SemiBold' Margin='12,4,12,10'/>
+  <TextBlock x:Name='Footer' DockPanel.Dock='Bottom' FontSize='12' Foreground='{StaticResource Soft}' Margin='12,10,12,2'/>
+  <Grid Height='290'>
+    <TextBlock x:Name='Status' Foreground='{StaticResource Soft}' HorizontalAlignment='Center' VerticalAlignment='Center' AutomationProperties.LiveSetting='Polite'/>
+    <ListBox x:Name='List' AutomationProperties.Name='Recent files' KeyboardNavigation.DirectionalNavigation='Cycle'>
+      <ListBox.ItemContainerStyle><Style TargetType='ListBoxItem' BasedOn='{StaticResource {x:Type ListBoxItem}}'><Setter Property='AutomationProperties.Name' Value='{Binding Spoken}'/></Style></ListBox.ItemContainerStyle>
+      <ListBox.ItemTemplate><DataTemplate>
+        <DockPanel Height='42' Background='Transparent'>
+          <TextBlock DockPanel.Dock='Left' Text='{Binding Number}' Foreground='{StaticResource Accent}' FontFamily='Segoe UI' FontSize='14' FontWeight='SemiBold' Width='20' VerticalAlignment='Center'/>
+          <Image DockPanel.Dock='Left' Source='{Binding Thumb}' Width='42' Height='42' Margin='0,0,12,0' RenderOptions.BitmapScalingMode='HighQuality'/>
+          <StackPanel VerticalAlignment='Center'>
+            <TextBlock Text='{Binding Name}' Foreground='White' FontFamily='Segoe UI' FontSize='14' TextTrimming='CharacterEllipsis'/>
+            <TextBlock Text='{Binding Detail}' FontFamily='Segoe UI' FontSize='12' Foreground='{StaticResource Soft}' TextTrimming='CharacterEllipsis'/>
+          </StackPanel>
+        </DockPanel>
+      </DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+  </Grid>
+</DockPanel></Border>";
+
+        public const string Toast = "<Border" + Ns + @" Background='#0B0B0B' BorderBrush='#333333' BorderThickness='1' CornerRadius='10' Padding='18,12'>
+<TextBlock x:Name='Message' Foreground='White' FontFamily='Segoe UI' FontSize='14'/></Border>";
+
+        public const string Settings = "<StackPanel" + Ns + @" Margin='28'>
+<StackPanel.Resources>" + Resources + @"</StackPanel.Resources>
+  <TextBlock FontSize='22' FontWeight='SemiBold'>File Picker Teleport</TextBlock>
+  <TextBlock Foreground='{StaticResource Soft}' TextWrapping='Wrap' Margin='0,6,0,0'>When an app asks you to pick a file, press the shortcut. Choose one of your 5 newest files, then press Enter to open it.</TextBlock>
+  <TextBlock FontWeight='SemiBold' Margin='0,24,0,8'>Shortcut</TextBlock>
+  <Button x:Name='Hotkey' HorizontalAlignment='Left' MinWidth='200'/>
+  <TextBlock x:Name='Error' Foreground='{StaticResource Accent}' FontSize='12' TextWrapping='Wrap' Margin='0,6,0,0' AutomationProperties.LiveSetting='Assertive'/>
+  <TextBlock FontWeight='SemiBold' Margin='0,16,0,8'>Folders to look in</TextBlock>
+  <Border BorderBrush='#333333' BorderThickness='1' CornerRadius='8' Padding='4'><ListBox x:Name='Folders' Height='180' ScrollViewer.HorizontalScrollBarVisibility='Auto' AutomationProperties.Name='Folders to look in'/></Border>
+  <StackPanel Orientation='Horizontal' Margin='0,10,0,0'>
+    <Button x:Name='Add' Margin='0,0,10,0'>Add folder</Button>
+    <Button x:Name='Remove'>Remove selected</Button>
+  </StackPanel>
+  <CheckBox x:Name='Startup' Margin='0,24,0,0' Foreground='White' FontFamily='Segoe UI' FontSize='14' VerticalContentAlignment='Center'>Start with Windows</CheckBox>
+  <TextBlock Foreground='{StaticResource Soft}' FontSize='12' TextWrapping='Wrap' Margin='0,20,0,0'>You can close this window. The app stays by the clock. Right-click its icon to quit.</TextBlock>
+</StackPanel>";
+    }
+}
