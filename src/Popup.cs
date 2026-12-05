@@ -137,7 +137,7 @@ namespace FilePickerTeleport
                     {
                         // Cloud-only files get an icon: a thumbnail would download them.
                         const int offline = 0x1000, recallOnOpen = 0x40000, recallOnRead = 0x400000;
-                        bool cloud = ((int)File.GetAttributes(r.Path) & (offline | recallOnOpen | recallOnRead)) != 0;
+                        bool cloud = ((int)File.GetAttributes(RecentFiles.ExtendedPath(r.Path)) & (offline | recallOnOpen | recallOnRead)) != 0;
                         ImageSource image = Native.Thumbnail(r.Path, cloud, 96);
                         Dispatcher.BeginInvoke(new Action(() => r.Thumb = image));
                     }
@@ -193,7 +193,7 @@ namespace FilePickerTeleport
             try
             {
                 // The dialog gets the keyboard back only after its text changed, so a quick Enter cannot open the old file.
-                bool exists = await Task.Run(() => File.Exists(row.Path));
+                bool exists = await Task.Run(() => File.Exists(RecentFiles.ExtendedPath(row.Path)));
                 bool filled = exists && fill && await Task.Run(() => FileDialogFiller.Fill(into, row.Path));
                 if (IsVisible) GiveBackFocus();
                 if (filled) { await Task.Run(() => FileDialogFiller.Focus(into)); return; }
