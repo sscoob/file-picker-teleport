@@ -38,7 +38,9 @@ namespace FilePickerTeleport
         private static readonly HashSet<string> SkipDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         { "node_modules", "$RECYCLE.BIN", "__pycache__" };
 
-        private static string Native(string path)
+        // The extended-length form. File.Exists and friends fail on plain paths past 260
+        // characters; a \\?\ path works without longPathAware in the manifest.
+        internal static string ExtendedPath(string path)
         {
             if (path.StartsWith(@"\\", StringComparison.Ordinal))
                 return @"\\?\UNC\" + path.Substring(2);
@@ -101,11 +103,11 @@ namespace FilePickerTeleport
             {
                 var dir = queue.Dequeue();
                 string prefix = dir.Key.EndsWith("\\", StringComparison.Ordinal) ? dir.Key : dir.Key + "\\";
-                string native = Native(prefix);
+                string native = ExtendedPath(prefix);
                 Entry e;
                 if (dir.Value == 0 && !dir.Key.EndsWith("\\", StringComparison.Ordinal))
                 {
-                    IntPtr info = FindFirstFile(Native(dir.Key), out e);
+                    IntPtr info = FindFirstFile(ExtendedPath(dir.Key), out e);
                     if (info == new IntPtr(-1)) continue;
                     FindClose(info);
                     if (!Allowed(e) || (e.Attributes & FileAttributes.Directory) == 0) continue;

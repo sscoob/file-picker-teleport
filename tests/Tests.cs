@@ -87,6 +87,17 @@ namespace FilePickerTeleport
             Check(all[1].WhenUtc == baseline, "future timestamp fallback");
             Check(RecentFiles.Find(roots, 2, TimeSpan.FromSeconds(2)).Count == 2, "top two");
             Check(RecentFiles.Find(roots, 5, TimeSpan.Zero).Count == 0, "zero budget");
+
+            // A file past 260 characters: the scan reaches it through \\?\ and the app must
+            // check it through ExtendedPath, because a plain File.Exists would throw.
+            string deep = root;
+            for (int i = 0; i < 5; i++) deep = Path.Combine(deep, "d" + new string('x', 44));
+            string longPath = Path.Combine(deep, "long.txt");
+            Directory.CreateDirectory(RecentFiles.ExtendedPath(deep));
+            File.WriteAllText(RecentFiles.ExtendedPath(longPath), "fixture");
+            File.SetCreationTimeUtc(RecentFiles.ExtendedPath(longPath), baseline.AddDays(-1));
+            Check(RecentFiles.Find(roots, 99, TimeSpan.FromSeconds(2)).Any(f => f.Path == longPath), "long path scanned");
+            Check(File.Exists(RecentFiles.ExtendedPath(longPath)), "long path exists via ExtendedPath");
         }
 
         private static void Dialog(string kind, string path)
@@ -199,7 +210,7 @@ namespace FilePickerTeleport
                         foreach (string kind in new[] { "open", "save", "folder", "legacy", "message", "other" }) Dialog(kind, path);
                     }
                 }
-                finally { Directory.Delete(root, true); }
+                finally { Directory.Delete(RecentFiles.ExtendedPath(root), true); }
                 return 0;
             }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }
