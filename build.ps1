@@ -13,8 +13,9 @@ function Invoke-Csc {
 }
 
 if ($Test) {
-    Invoke-Csc /target:exe /out:bin\tests.exe /win32manifest:src\app.manifest /r:System.Windows.Forms.dll `
-        src\AssemblyInfo.cs src\RecentFiles.cs src\FileDialogFiller.cs tests\*.cs
+    Invoke-Csc /target:exe /out:bin\tests.exe /win32manifest:src\app.manifest `
+        /r:System.Windows.Forms.dll /r:WindowsBase.dll /r:System.Web.Extensions.dll `
+        src\AssemblyInfo.cs src\RecentFiles.cs src\FileDialogFiller.cs src\Settings.cs tests\*.cs
     if ($NoUi) { & .\bin\tests.exe --no-ui } else { & .\bin\tests.exe }
     if ($LASTEXITCODE) { throw "Tests failed" }
 }

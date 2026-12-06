@@ -17,10 +17,18 @@ namespace FilePickerTeleport
 
         public Settings Settings { get; private set; }
         public bool HotkeyWorks { get; private set; }
+        public string StartupError { get; private set; }
 
+        private readonly EventWaitHandle openSignal;
+        private RegisteredWaitHandle openWait;
         private HwndSource messages;
         private Popup popup;
         private SettingsWindow settingsWindow;
+
+        private App(EventWaitHandle openSignal)
+        {
+            this.openSignal = openSignal;
+        }
 
         [STAThread]
         private static void Main()
@@ -30,11 +38,8 @@ namespace FilePickerTeleport
             {
                 // A second launch just shows the running app's settings.
                 if (!first) { open.Set(); return; }
-                var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-                RegisteredWaitHandle wait = ThreadPool.RegisterWaitForSingleObject(open,
-                    delegate { app.Dispatcher.BeginInvoke(new Action(app.ShowSettings)); }, null, -1, false);
+                var app = new App(open) { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 app.Run();
-                wait.Unregister(null);
             }
         }
 
@@ -48,8 +53,10 @@ namespace FilePickerTeleport
             popup = new Popup(Settings);
             AddTrayIcon();
             ApplyHotkey();
-            if (firstRun) Settings.Save();
-            if (firstRun || !HotkeyWorks) ShowSettings();
+            if (firstRun) StartupError = Settings.Save();
+            openWait = ThreadPool.RegisterWaitForSingleObject(openSignal,
+                delegate { Dispatcher.BeginInvoke(new Action(ShowSettings)); }, null, -1, false);
+            if (firstRun || !HotkeyWorks || StartupError != null) ShowSettings();
         }
 
         private void AddTrayIcon()
@@ -57,15 +64,25 @@ namespace FilePickerTeleport
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("Settings", null, delegate { ShowSettings(); });
             menu.Items.Add("Quit", null, delegate { Shutdown(); });
+            Icon icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
             var tray = new Forms.NotifyIcon
             {
-                Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location),
+                Icon = icon,
                 Text = "File Picker Teleport",
                 ContextMenuStrip = menu,
                 Visible = true
             };
             tray.MouseClick += delegate(object o, Forms.MouseEventArgs a) { if (a.Button == Forms.MouseButtons.Left) ShowSettings(); };
-            Exit += delegate { tray.Dispose(); ReleaseHotkey(); };
+            Exit += delegate
+            {
+                if (openWait != null) { openWait.Unregister(null); openWait = null; }
+                ReleaseHotkey();
+                if (messages != null) { messages.RemoveHook(OnMessage); messages.Dispose(); messages = null; }
+                tray.Visible = false;
+                tray.Dispose();
+                if (icon != null) icon.Dispose();
+                menu.Dispose();
+            };
         }
 
         private void ShowSettings()

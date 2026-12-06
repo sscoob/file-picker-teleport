@@ -23,7 +23,14 @@ namespace FilePickerTeleport
         private readonly Button hotkey, remove;
         private readonly TextBlock error;
         private readonly ListBox folders;
-        private bool recording;
+        private bool recording, swallowAltUp;
+
+        private sealed class Win32Owner : Forms.IWin32Window
+        {
+            private readonly IntPtr handle;
+            public Win32Owner(IntPtr handle) { this.handle = handle; }
+            public IntPtr Handle { get { return handle; } }
+        }
 
         public SettingsWindow(App app)
         {
@@ -37,6 +44,7 @@ namespace FilePickerTeleport
             Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0B));
 
             var root = (FrameworkElement)XamlReader.Parse(Theme.Settings);
+            Resources = root.Resources;
             Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
             hotkey = (Button)root.FindName("Hotkey");
             remove = (Button)root.FindName("Remove");
@@ -49,6 +57,7 @@ namespace FilePickerTeleport
             SourceInitialized += delegate { Native.DarkTitleBar(new WindowInteropHelper(this).Handle); };
             Closed += delegate { StopRecording(); };
             PreviewKeyDown += OnKey;
+            PreviewKeyUp += OnKeyUp;
             ((Button)root.FindName("Add")).Click += delegate { AddFolder(); };
             remove.Click += delegate { RemoveFolder(); };
             folders.SelectionChanged += delegate { remove.IsEnabled = folders.SelectedItem != null; };
@@ -66,6 +75,7 @@ namespace FilePickerTeleport
             ShowHotkey();
             ShowFolders();
             if (!app.HotkeyWorks) error.Text = Taken;
+            else if (app.StartupError != null) error.Text = "Could not save: " + app.StartupError;
         }
 
         private void ShowHotkey()
@@ -107,11 +117,10 @@ namespace FilePickerTeleport
             e.Handled = true;
             Key key = e.Key == Key.System ? e.SystemKey : e.Key;
             if (key == Key.Escape) { StopRecording(); return; }
-            if (key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt || key == Key.LeftShift
-                || key == Key.RightShift || key == Key.LWin || key == Key.RWin || KeyInterop.VirtualKeyFromKey(key) == 0) return;
             ModifierKeys mods = Keyboard.Modifiers;
             if (Keyboard.IsKeyDown(Key.LWin) || Keyboard.IsKeyDown(Key.RWin)) mods |= ModifierKeys.Windows;
-            if ((mods & ~ModifierKeys.Shift) == ModifierKeys.None) return;
+            if (!Settings.IsValidHotkey(mods, key)) return;
+            if ((mods & ModifierKeys.Alt) != 0) swallowAltUp = true;
 
             ModifierKeys oldMods = app.Settings.Modifiers;
             Key oldKey = app.Settings.Key;
@@ -129,13 +138,30 @@ namespace FilePickerTeleport
             ShowHotkey();
         }
 
+        private void OnKeyUp(object sender, KeyEventArgs e)
+        {
+            if (swallowAltUp && e.Key == Key.System)
+            {
+                swallowAltUp = false;
+                e.Handled = true;
+            }
+        }
+
+        private static string NormalizeFolder(string path)
+        {
+            string full = Path.GetFullPath(path);
+            string root = Path.GetPathRoot(full);
+            return full.Length > root.Length ? full.TrimEnd('\\') : full;
+        }
+
         private void AddFolder()
         {
             using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a folder to look in" })
             {
-                if (dialog.ShowDialog() != Forms.DialogResult.OK) return;
-                if (app.Settings.Folders.Contains(dialog.SelectedPath, StringComparer.OrdinalIgnoreCase)) return;
-                app.Settings.Folders.Add(dialog.SelectedPath);
+                if (dialog.ShowDialog(new Win32Owner(new WindowInteropHelper(this).Handle)) != Forms.DialogResult.OK) return;
+                string chosen = NormalizeFolder(dialog.SelectedPath);
+                if (app.Settings.Folders.Any(f => string.Equals(NormalizeFolder(f), chosen, StringComparison.OrdinalIgnoreCase))) return;
+                app.Settings.Folders.Add(chosen);
             }
             SaveSettings();
             ShowFolders();
@@ -143,7 +169,9 @@ namespace FilePickerTeleport
 
         private void RemoveFolder()
         {
-            app.Settings.Folders.Remove((string)folders.SelectedItem);
+            var selected = folders.SelectedItem as string;
+            if (selected == null) return;
+            app.Settings.Folders.Remove(selected);
             SaveSettings();
             ShowFolders();
         }
@@ -170,6 +198,7 @@ namespace FilePickerTeleport
         {
             using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunKey))
             {
+                if (key == null) throw new IOException("Could not open the Windows startup registry key.");
                 if (on) key.SetValue(RunName, RunCommand);
                 else key.DeleteValue(RunName, false);
             }

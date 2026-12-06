@@ -27,41 +27,67 @@ namespace FilePickerTeleport
             }
         }
 
+        public static bool IsValidHotkey(ModifierKeys mods, Key key)
+        {
+            const ModifierKeys all = ModifierKeys.Alt | ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Windows;
+            if (!Enum.IsDefined(typeof(Key), key) || KeyInterop.VirtualKeyFromKey(key) == 0) return false;
+            if (key == Key.Escape || key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt
+                || key == Key.LeftShift || key == Key.RightShift || key == Key.LWin || key == Key.RWin) return false;
+            return (mods & ~all) == 0 && (mods & ~ModifierKeys.Shift) != 0;
+        }
+
         public static Settings Load(out bool firstRun)
         {
-            firstRun = !File.Exists(FilePath);
+            return Load(FilePath, out firstRun);
+        }
+
+        internal static Settings Load(string path, out bool firstRun)
+        {
+            firstRun = !File.Exists(path);
             Settings s = null;
             if (!firstRun)
             {
-                try { s = new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(FilePath)); }
+                try { s = new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(path)); }
                 catch (Exception) { } // A damaged or unreadable file must not stop the app: use defaults.
             }
             if (s == null) s = new Settings();
-            const ModifierKeys all = ModifierKeys.Alt | ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Windows;
-            if (!Enum.IsDefined(typeof(Key), s.Key) || KeyInterop.VirtualKeyFromKey(s.Key) == 0
-                || (s.Modifiers & ~all) != 0 || (s.Modifiers & ~ModifierKeys.Shift) == 0)
+            if (!IsValidHotkey(s.Modifiers, s.Key))
             {
                 s.Modifiers = ModifierKeys.Control | ModifierKeys.Alt;
                 s.Key = Key.F;
             }
             if (s.Folders == null) s.Folders = DefaultFolders();
+            else s.Folders.RemoveAll(string.IsNullOrWhiteSpace);
             return s;
         }
 
         // Returns an error to show, or null.
         public string Save()
         {
+            return Save(FilePath);
+        }
+
+        internal string Save(string path)
+        {
+            string temp = path + ".new";
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-                string temp = FilePath + ".new";
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 File.WriteAllText(temp, new JavaScriptSerializer().Serialize(this));
-                if (File.Exists(FilePath)) File.Replace(temp, FilePath, null);
-                else File.Move(temp, FilePath);
+                if (File.Exists(path)) File.Replace(temp, path, null);
+                else File.Move(temp, path);
                 return null;
             }
-            catch (IOException ex) { return ex.Message; }
-            catch (UnauthorizedAccessException ex) { return ex.Message; }
+            catch (IOException ex) { TryDelete(temp); return ex.Message; }
+            catch (UnauthorizedAccessException ex) { TryDelete(temp); return ex.Message; }
+        }
+
+        private static void TryDelete(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         private static List<string> DefaultFolders()
@@ -74,9 +100,10 @@ namespace FilePickerTeleport
                 "33E28130-4E1E-4676-835A-98395C3BC3BB",   // Pictures
                 "18989B1D-99B5-455B-841C-AB7C74E4DDFC" }) // Videos
             {
-                IntPtr p;
-                if (SHGetKnownFolderPath(new Guid(id), 0, IntPtr.Zero, out p) == 0) result.Add(Marshal.PtrToStringUni(p));
-                Marshal.FreeCoTaskMem(p);
+                IntPtr p = IntPtr.Zero;
+                if (SHGetKnownFolderPath(new Guid(id), 0, IntPtr.Zero, out p) == 0 && p != IntPtr.Zero)
+                    result.Add(Marshal.PtrToStringUni(p));
+                if (p != IntPtr.Zero) Marshal.FreeCoTaskMem(p);
             }
             return result;
         }

@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using System.Windows.Input;
 
 namespace FilePickerTeleport
 {
@@ -98,6 +99,59 @@ namespace FilePickerTeleport
             File.SetCreationTimeUtc(RecentFiles.ExtendedPath(longPath), baseline.AddDays(-1));
             Check(RecentFiles.Find(roots, 99, TimeSpan.FromSeconds(2)).Any(f => f.Path == longPath), "long path scanned");
             Check(File.Exists(RecentFiles.ExtendedPath(longPath)), "long path exists via ExtendedPath");
+            Check(RecentFiles.ExtendedPath(@"C:\a\b") == @"\\?\C:\a\b", "extended local path");
+            Check(RecentFiles.ExtendedPath(@"\\?\C:\a\b") == @"\\?\C:\a\b", "extended local path idempotent");
+            Check(RecentFiles.ExtendedPath(@"\\server\share\a") == @"\\?\UNC\server\share\a", "extended UNC path");
+            Check(RecentFiles.ExtendedPath(@"\\?\UNC\server\share\a") == @"\\?\UNC\server\share\a", "extended UNC path idempotent");
+        }
+
+        private static void SettingsTests(string root)
+        {
+            string file = Path.Combine(root, "settings-sub", "settings.json");
+            bool first;
+            Settings s = Settings.Load(file, out first);
+            Check(first, "settings firstRun true when missing");
+            Check(s.Modifiers == (ModifierKeys.Control | ModifierKeys.Alt) && s.Key == Key.F, "settings default hotkey");
+            Check(s.Folders != null && s.Folders.Count > 0, "settings default folders");
+
+            s.Modifiers = ModifierKeys.Control | ModifierKeys.Shift;
+            s.Key = Key.G;
+            s.Folders = new List<string> { root };
+            Check(s.Save(file) == null, "settings first save");
+            Check(File.Exists(file) && !File.Exists(file + ".new"), "settings file written cleanly");
+
+            Settings again = Settings.Load(file, out first);
+            Check(!first, "settings firstRun false on second load");
+            Check(again.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && again.Key == Key.G, "settings round-trip hotkey");
+            Check(again.Folders.SequenceEqual(new[] { root }), "settings round-trip folders");
+
+            // Corrupt JSON must fall back to defaults without crashing.
+            File.WriteAllText(file, "{ not valid json");
+            Settings corrupt = Settings.Load(file, out first);
+            Check(!first && corrupt.Modifiers == (ModifierKeys.Control | ModifierKeys.Alt) && corrupt.Key == Key.F, "settings corrupt fallback");
+
+            // Modifier-only keys, Escape, and shift-only must be rejected.
+            Check(!Settings.IsValidHotkey(ModifierKeys.Control | ModifierKeys.Alt, Key.LWin), "reject LWin key");
+            Check(!Settings.IsValidHotkey(ModifierKeys.Control | ModifierKeys.Alt, Key.LeftCtrl), "reject LeftCtrl key");
+            Check(!Settings.IsValidHotkey(ModifierKeys.Control | ModifierKeys.Alt, Key.Escape), "reject Escape key");
+            Check(!Settings.IsValidHotkey(ModifierKeys.Shift, Key.F), "reject shift-only");
+            Check(Settings.IsValidHotkey(ModifierKeys.Windows, Key.F), "allow Win+F");
+
+            File.WriteAllText(file, "{\"ModifierBits\":3,\"KeyNumber\":70,\"Folders\":[null,\"\",\"   \",\"" + root.Replace("\\", "\\\\") + "\"]}");
+            Settings sanitized = Settings.Load(file, out first);
+            Check(sanitized.Modifiers == (ModifierKeys.Control | ModifierKeys.Alt) && sanitized.Key == Key.F, "settings invalid key fallback");
+            Check(sanitized.Folders.SequenceEqual(new[] { root }), "settings blank folders filtered");
+
+            // Explicitly empty folder list must stay empty.
+            File.WriteAllText(file, "{\"ModifierBits\":3,\"KeyNumber\":49,\"Folders\":[]}");
+            Settings empty = Settings.Load(file, out first);
+            Check(empty.Folders.Count == 0, "settings empty folders preserved");
+
+            // Saving to an existing directory path must report an error and leave no .new file.
+            string dirAsFile = Path.Combine(root, "blocked-dir");
+            Directory.CreateDirectory(dirAsFile);
+            Check(s.Save(dirAsFile) != null, "settings save error reported");
+            Check(!File.Exists(dirAsFile + ".new"), "settings temp file cleaned up on error");
         }
 
         private static void Dialog(string kind, string path)
@@ -204,6 +258,8 @@ namespace FilePickerTeleport
                 {
                     Scanner(root);
                     Console.WriteLine("Scanner passed");
+                    SettingsTests(root);
+                    Console.WriteLine("Settings passed");
                     if (!args.Contains("--no-ui"))
                     {
                         string path = Make(root, "sample \u65e5 \u03bb.txt");

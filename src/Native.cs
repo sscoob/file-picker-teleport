@@ -52,7 +52,11 @@ namespace FilePickerTeleport
             var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
             if (!GetMonitorInfo(MonitorFromWindow(target, nearest), ref info)) return;
             Rect area = info.Work, over, own;
-            if (placement != Placement.OverWindow || !GetWindowRect(target, out over)) over = area;
+            if (placement != Placement.OverWindow || !GetWindowRect(target, out over)
+                || over.Right <= over.Left || over.Bottom <= over.Top
+                || over.Right <= area.Left || over.Left >= area.Right
+                || over.Bottom <= area.Top || over.Top >= area.Bottom)
+                over = area;
             // Twice: landing on a monitor with another DPI resizes the window.
             for (int i = 0; i < 2; i++)
             {

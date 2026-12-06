@@ -45,6 +45,8 @@ namespace FilePickerTeleport
         private IntPtr target;
         private bool targetIsDialog, picking;
         private Key pressed;
+        private Row mouseDownRow;
+        private Point? lastMousePos;
         private volatile int showing;
 
         public Popup(Settings settings)
@@ -68,15 +70,27 @@ namespace FilePickerTeleport
             status = (TextBlock)root.FindName("Status");
             footer = (TextBlock)root.FindName("Footer");
 
-            Deactivated += delegate { Hide(); };
+            Deactivated += delegate { mouseDownRow = null; Hide(); };
             PreviewKeyDown += OnKey;
             PreviewKeyUp += OnKeyUp;
             list.MouseMove += delegate(object o, MouseEventArgs e)
             {
+                Point pos = e.GetPosition(list);
+                if (lastMousePos.HasValue && pos == lastMousePos.Value) return;
+                bool hadPos = lastMousePos.HasValue;
+                lastMousePos = pos;
+                if (!hadPos) return;
                 Row row = RowUnder(e);
                 if (row != null) list.SelectedItem = row;
             };
-            list.PreviewMouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { Pick(RowUnder(e)); };
+            list.PreviewMouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { mouseDownRow = RowUnder(e); };
+            list.PreviewMouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e)
+            {
+                Row down = mouseDownRow;
+                mouseDownRow = null;
+                Row up = RowUnder(e);
+                if (down != null && up == down) Pick(up);
+            };
         }
 
         protected override void OnClosing(CancelEventArgs e)
@@ -91,6 +105,8 @@ namespace FilePickerTeleport
             if (picking) return;
             if (IsVisible) { GiveBackFocus(); return; }
             pressed = Key.None;
+            mouseDownRow = null;
+            lastMousePos = null;
             int mine = ++showing;
             target = Native.GetForegroundWindow();
             targetIsDialog = FileDialogFiller.IsFileDialog(target);
@@ -98,10 +114,12 @@ namespace FilePickerTeleport
             footer.Text = targetIsDialog ? "1–5 or Enter fills the file name     Esc closes" : "1–5 or Enter copies the file     Esc closes";
             list.ItemsSource = null;
             status.Text = "Looking…";
+            Opacity = 0;
             Show();
             IntPtr self = new WindowInteropHelper(this).Handle;
             UpdateLayout();
             Native.Place(self, target, targetIsDialog ? Placement.OverWindow : Placement.MiddleOfScreen);
+            Opacity = 1;
             Native.SetForegroundWindow(self);
             Activate();
             list.Focus();
@@ -114,7 +132,7 @@ namespace FilePickerTeleport
                 Path = f.Path,
                 Number = (i + 1).ToString(),
                 Name = System.IO.Path.GetFileName(f.Path),
-                Detail = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(f.Path)) + "  ·  " + Ago(DateTime.UtcNow - f.WhenUtc)
+                Detail = FolderLabel(f.Path) + "  ·  " + Ago(DateTime.UtcNow - f.WhenUtc)
             }).ToList();
             status.Text = rows.Count > 0 ? "" : folders.Count > 0 ? "No files in your folders yet" : "Add a folder in Settings";
             list.ItemsSource = rows;
@@ -139,11 +157,10 @@ namespace FilePickerTeleport
                         const int offline = 0x1000, recallOnOpen = 0x40000, recallOnRead = 0x400000;
                         bool cloud = ((int)File.GetAttributes(RecentFiles.ExtendedPath(r.Path)) & (offline | recallOnOpen | recallOnRead)) != 0;
                         ImageSource image = Native.Thumbnail(r.Path, cloud, 96);
+                        if (mine != showing) return;
                         Dispatcher.BeginInvoke(new Action(() => r.Thumb = image));
                     }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
-                    catch (COMException) { }
+                    catch (Exception) { } // Non-fatal: row displays cleanly without a thumbnail.
                 }
             });
             thread.SetApartmentState(ApartmentState.STA);
@@ -222,6 +239,14 @@ namespace FilePickerTeleport
             return element == null ? null : element.DataContext as Row;
         }
 
+        internal static string FolderLabel(string path)
+        {
+            string dir = System.IO.Path.GetDirectoryName(path);
+            if (string.IsNullOrEmpty(dir)) return "";
+            string leaf = System.IO.Path.GetFileName(dir);
+            return string.IsNullOrEmpty(leaf) ? dir : leaf;
+        }
+
         private static string Ago(TimeSpan t)
         {
             if (t.TotalMinutes < 1) return "just now";
@@ -254,10 +279,15 @@ namespace FilePickerTeleport
             Topmost = true;
             IsHitTestVisible = false;
             SizeToContent = SizeToContent.WidthAndHeight;
+            Opacity = 0;
             var root = (FrameworkElement)XamlReader.Parse(Theme.Toast);
             ((TextBlock)root.FindName("Message")).Text = message;
             Content = root;
-            Loaded += delegate { Native.Place(new WindowInteropHelper(this).Handle, near, Placement.BottomOfScreen); };
+            Loaded += delegate
+            {
+                Native.Place(new WindowInteropHelper(this).Handle, near, Placement.BottomOfScreen);
+                Opacity = 1;
+            };
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += delegate { timer.Stop(); if (current == this) current = null; Close(); };
             timer.Start();

@@ -42,6 +42,8 @@ namespace FilePickerTeleport
         // characters; a \\?\ path works without longPathAware in the manifest.
         internal static string ExtendedPath(string path)
         {
+            if (string.IsNullOrEmpty(path) || path.StartsWith(@"\\?\", StringComparison.Ordinal))
+                return path;
             if (path.StartsWith(@"\\", StringComparison.Ordinal))
                 return @"\\?\UNC\" + path.Substring(2);
             return @"\\?\" + path;
@@ -105,7 +107,7 @@ namespace FilePickerTeleport
                 string prefix = dir.Key.EndsWith("\\", StringComparison.Ordinal) ? dir.Key : dir.Key + "\\";
                 string native = ExtendedPath(prefix);
                 Entry e;
-                if (dir.Value == 0 && !dir.Key.EndsWith("\\", StringComparison.Ordinal))
+                if (dir.Value == 0 && dir.Key.Length > Path.GetPathRoot(dir.Key).Length)
                 {
                     IntPtr info = FindFirstFile(ExtendedPath(dir.Key), out e);
                     if (info == new IntPtr(-1)) continue;
