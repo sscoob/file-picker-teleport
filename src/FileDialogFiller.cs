@@ -44,20 +44,26 @@ namespace FilePickerTeleport
 
         internal static string ClassName(IntPtr hwnd)
         {
-            var text = new StringBuilder(128);
-            GetClassName(hwnd, text, text.Capacity);
-            return text.ToString();
+            return ClassName(hwnd, new StringBuilder(128));
+        }
+
+        private static string ClassName(IntPtr hwnd, StringBuilder buffer)
+        {
+            buffer.Clear();
+            GetClassName(hwnd, buffer, buffer.Capacity);
+            return buffer.ToString();
         }
 
         private static IntPtr FindEdit(IntPtr dialog, out bool folder)
         {
             folder = false;
-            if (dialog == IntPtr.Zero || GetAncestor(dialog, 2) != dialog || ClassName(dialog) != "#32770") return IntPtr.Zero;
+            var buf = new StringBuilder(128);
+            if (dialog == IntPtr.Zero || GetAncestor(dialog, 2) != dialog || ClassName(dialog, buf) != "#32770") return IntPtr.Zero;
             IntPtr edit = IntPtr.Zero;
             bool shell = false, modern = false, nameCombo = false, ambiguous = false;
             EnumChildWindows(dialog, delegate(IntPtr hwnd, IntPtr unused)
             {
-                string cls = ClassName(hwnd);
+                string cls = ClassName(hwnd, buf);
                 if (cls == "SHELLDLL_DefView") shell = true;
                 if (cls == "DUIViewWndClassName" && GetParent(hwnd) == dialog) modern = true;
                 if (cls == "ComboBoxEx32" && GetDlgCtrlID(hwnd) == 1148) nameCombo = true;
@@ -65,14 +71,14 @@ namespace FilePickerTeleport
                 int id = GetDlgCtrlID(hwnd);
                 IntPtr parent = GetParent(hwnd);
                 bool known = parent == dialog && (id == 1148 || id == 1152);
-                if (ClassName(parent) == "ComboBox")
+                if (ClassName(parent, buf) == "ComboBox")
                 {
                     IntPtr outer = GetParent(parent);
-                    known = (GetDlgCtrlID(outer) == 1148 && ClassName(outer) == "ComboBoxEx32") ||
+                    known = (GetDlgCtrlID(outer) == 1148 && ClassName(outer, buf) == "ComboBoxEx32") ||
                         (GetDlgCtrlID(parent) == 1148) ||
-                        (id == 1001 && ClassName(outer) == "FloatNotifySink" &&
-                         ClassName(GetParent(outer)) == "DirectUIHWND" &&
-                         ClassName(GetParent(GetParent(outer))) == "DUIViewWndClassName");
+                        (id == 1001 && ClassName(outer, buf) == "FloatNotifySink" &&
+                         ClassName(GetParent(outer), buf) == "DirectUIHWND" &&
+                         ClassName(GetParent(GetParent(outer)), buf) == "DUIViewWndClassName");
                 }
                 if (known)
                 {

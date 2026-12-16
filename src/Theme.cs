@@ -91,11 +91,16 @@ namespace FilePickerTeleport
         public const string Popup = "<Border" + Ns + @" Background='#0B0B0B' BorderBrush='#333333' BorderThickness='1' CornerRadius='14' Padding='12'>
 <Border.Resources>" + Resources + @"</Border.Resources>
 <DockPanel>
-  <TextBlock x:Name='Title' DockPanel.Dock='Top' FontSize='16' FontWeight='SemiBold' Margin='12,4,12,10'/>
+  <DockPanel DockPanel.Dock='Top' Margin='12,4,12,10'>
+    <Border x:Name='FilterBadge' DockPanel.Dock='Right' Background='#1C1C1C' BorderBrush='#FF5C1A' BorderThickness='1' CornerRadius='6' Padding='8,2' Visibility='Collapsed' VerticalAlignment='Center'>
+      <TextBlock x:Name='FilterText' FontSize='12' Foreground='White'/>
+    </Border>
+    <TextBlock x:Name='Title' FontSize='16' FontWeight='SemiBold' VerticalAlignment='Center'/>
+  </DockPanel>
   <TextBlock x:Name='Footer' DockPanel.Dock='Bottom' FontSize='12' Foreground='{StaticResource Soft}' Margin='12,10,12,2'/>
   <Grid Height='290'>
     <TextBlock x:Name='Status' Foreground='{StaticResource Soft}' HorizontalAlignment='Center' VerticalAlignment='Center' AutomationProperties.LiveSetting='Polite'/>
-    <ListBox x:Name='List' AutomationProperties.Name='Recent files' KeyboardNavigation.DirectionalNavigation='Cycle'>
+    <ListBox x:Name='List' IsTextSearchEnabled='False' AutomationProperties.Name='Recent files' KeyboardNavigation.DirectionalNavigation='Cycle'>
       <ListBox.ItemContainerStyle><Style TargetType='ListBoxItem' BasedOn='{StaticResource {x:Type ListBoxItem}}'><Setter Property='AutomationProperties.Name' Value='{Binding Spoken}'/></Style></ListBox.ItemContainerStyle>
       <ListBox.ItemTemplate><DataTemplate>
         <DockPanel Height='42' Background='Transparent'>
@@ -117,7 +122,7 @@ namespace FilePickerTeleport
         public const string Settings = "<StackPanel" + Ns + @" Margin='28'>
 <StackPanel.Resources>" + Resources + @"</StackPanel.Resources>
   <TextBlock FontSize='22' FontWeight='SemiBold'>File Picker Teleport</TextBlock>
-  <TextBlock Foreground='{StaticResource Soft}' TextWrapping='Wrap' Margin='0,6,0,0'>When an app asks you to pick a file, press the shortcut. Choose one of your 5 newest files, then press Enter to open it.</TextBlock>
+  <TextBlock Foreground='{StaticResource Soft}' TextWrapping='Wrap' Margin='0,6,0,0'>When an app asks you to pick a file, press the shortcut. Choose one of your 5 newest files, or type to filter, then press Enter.</TextBlock>
   <TextBlock FontWeight='SemiBold' Margin='0,24,0,8'>Shortcut</TextBlock>
   <Button x:Name='Hotkey' HorizontalAlignment='Left' MinWidth='200'/>
   <TextBlock x:Name='Error' Foreground='{StaticResource Accent}' FontSize='12' TextWrapping='Wrap' Margin='0,6,0,0' AutomationProperties.LiveSetting='Assertive'/>
@@ -129,6 +134,7 @@ namespace FilePickerTeleport
   </StackPanel>
   <CheckBox x:Name='Startup' Margin='0,24,0,0' Foreground='White' FontFamily='Segoe UI' FontSize='14' VerticalContentAlignment='Center'>Start with Windows</CheckBox>
   <TextBlock Foreground='{StaticResource Soft}' FontSize='12' TextWrapping='Wrap' Margin='0,20,0,0'>You can close this window. The app stays by the clock. Right-click its icon to quit.</TextBlock>
+  <TextBlock x:Name='Version' Foreground='#5A5A5A' FontSize='11' Margin='0,8,0,0'/>
 </StackPanel>";
     }
 }

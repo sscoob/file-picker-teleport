@@ -103,6 +103,22 @@ namespace FilePickerTeleport
             Check(RecentFiles.ExtendedPath(@"\\?\C:\a\b") == @"\\?\C:\a\b", "extended local path idempotent");
             Check(RecentFiles.ExtendedPath(@"\\server\share\a") == @"\\?\UNC\server\share\a", "extended UNC path");
             Check(RecentFiles.ExtendedPath(@"\\?\UNC\server\share\a") == @"\\?\UNC\server\share\a", "extended UNC path idempotent");
+
+            // File size captured from directory scan, formatting, query matching, and cancellation.
+            Check(all[0].Size == 7, "scanner captures file size");
+            Check(RecentFiles.FormatSize(512) == "512 B", "format bytes");
+            Check(RecentFiles.FormatSize(1536) == "2 KB", "format kilobytes");
+            Check(RecentFiles.FormatSize(2621440) == "2.5 MB", "format megabytes");
+            Check(RecentFiles.FormatSize(1610612736L) == "1.5 GB", "format gigabytes");
+            Check(RecentFiles.MatchesQuery(@"C:\Users\Demo\Exports\final-cut.png", ""), "query empty matches");
+            Check(RecentFiles.MatchesQuery(@"C:\Users\Demo\Exports\final-cut.png", "png"), "query extension matches");
+            Check(RecentFiles.MatchesQuery(@"C:\Users\Demo\Exports\final-cut.png", "exports FINAL"), "query folder and name tokens match");
+            Check(!RecentFiles.MatchesQuery(@"C:\Users\Demo\Exports\final-cut.png", "exports pdf"), "query missing token rejected");
+            using (var cts = new CancellationTokenSource())
+            {
+                cts.Cancel();
+                Check(RecentFiles.Find(roots, 5, TimeSpan.FromSeconds(2), cts.Token).Count == 0, "cancelled scan returns empty");
+            }
         }
 
         private static void SettingsTests(string root)

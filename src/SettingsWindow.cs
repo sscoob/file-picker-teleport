@@ -51,6 +51,8 @@ namespace FilePickerTeleport
             error = (TextBlock)root.FindName("Error");
             folders = (ListBox)root.FindName("Folders");
             var startup = (CheckBox)root.FindName("Startup");
+            Version ver = Assembly.GetExecutingAssembly().GetName().Version;
+            ((TextBlock)root.FindName("Version")).Text = "v" + ver.Major + "." + ver.Minor + "." + ver.Build;
 
             hotkey.Click += delegate { StartRecording(); };
             hotkey.LostKeyboardFocus += delegate { StopRecording(); };

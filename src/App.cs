@@ -6,6 +6,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace FilePickerTeleport
@@ -22,6 +23,8 @@ namespace FilePickerTeleport
         private readonly EventWaitHandle openSignal;
         private RegisteredWaitHandle openWait;
         private HwndSource messages;
+        private Forms.NotifyIcon tray;
+        private DispatcherTimer trimTimer;
         private Popup popup;
         private SettingsWindow settingsWindow;
 
@@ -50,22 +53,45 @@ namespace FilePickerTeleport
             Settings = Settings.Load(out firstRun);
             messages = new HwndSource(new HwndSourceParameters("FilePickerTeleport") { WindowStyle = 0 });
             messages.AddHook(OnMessage);
-            popup = new Popup(Settings);
+            trimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            trimTimer.Tick += delegate
+            {
+                trimTimer.Stop();
+                if ((popup == null || !popup.IsVisible) && settingsWindow == null) Native.TrimWorkingSet();
+            };
+            popup = new Popup(Settings, ScheduleTrim);
             AddTrayIcon();
             ApplyHotkey();
             if (firstRun) StartupError = Settings.Save();
             openWait = ThreadPool.RegisterWaitForSingleObject(openSignal,
                 delegate { Dispatcher.BeginInvoke(new Action(ShowSettings)); }, null, -1, false);
             if (firstRun || !HotkeyWorks || StartupError != null) ShowSettings();
+            else ScheduleTrim();
+        }
+
+        private void ScheduleTrim()
+        {
+            if (trimTimer == null) return;
+            trimTimer.Stop();
+            trimTimer.Start();
+        }
+
+        private void UpdateTrayTooltip()
+        {
+            if (tray == null) return;
+            string tip = "File Picker Teleport (" + Describe(Settings.Modifiers, Settings.Key) + ")";
+            tray.Text = tip.Length < 64 ? tip : "File Picker Teleport";
         }
 
         private void AddTrayIcon()
         {
             var menu = new Forms.ContextMenuStrip();
+            menu.Items.Add("Show recent files", null, delegate { popup.Toggle(); });
+            menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Settings", null, delegate { ShowSettings(); });
             menu.Items.Add("Quit", null, delegate { Shutdown(); });
             Icon icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
-            var tray = new Forms.NotifyIcon
+            tray = new Forms.NotifyIcon
             {
                 Icon = icon,
                 Text = "File Picker Teleport",
@@ -75,11 +101,13 @@ namespace FilePickerTeleport
             tray.MouseClick += delegate(object o, Forms.MouseEventArgs a) { if (a.Button == Forms.MouseButtons.Left) ShowSettings(); };
             Exit += delegate
             {
+                if (trimTimer != null) { trimTimer.Stop(); trimTimer = null; }
                 if (openWait != null) { openWait.Unregister(null); openWait = null; }
                 ReleaseHotkey();
                 if (messages != null) { messages.RemoveHook(OnMessage); messages.Dispose(); messages = null; }
                 tray.Visible = false;
                 tray.Dispose();
+                tray = null;
                 if (icon != null) icon.Dispose();
                 menu.Dispose();
             };
@@ -90,7 +118,7 @@ namespace FilePickerTeleport
             if (settingsWindow == null)
             {
                 settingsWindow = new SettingsWindow(this);
-                settingsWindow.Closed += delegate { settingsWindow = null; };
+                settingsWindow.Closed += delegate { settingsWindow = null; ScheduleTrim(); };
                 settingsWindow.Show();
             }
             if (settingsWindow.WindowState == WindowState.Minimized) settingsWindow.WindowState = WindowState.Normal;
@@ -101,6 +129,7 @@ namespace FilePickerTeleport
         {
             ReleaseHotkey();
             HotkeyWorks = Native.RegisterHotKey(messages.Handle, HotkeyId, (uint)Settings.Modifiers | NoRepeat, (uint)KeyInterop.VirtualKeyFromKey(Settings.Key));
+            UpdateTrayTooltip();
             return HotkeyWorks;
         }
 
