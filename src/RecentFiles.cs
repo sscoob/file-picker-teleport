@@ -70,10 +70,15 @@ namespace FilePickerTeleport
             return (e.Tag & 0xffff0fffU) == 0x9000001aU || e.Tag == 0x80000021U;
         }
 
-        private static long StampTicks(System.Runtime.InteropServices.ComTypes.FILETIME time, long now)
+        // A file saved during the scan, or on a share whose clock runs a little ahead, is slightly
+        // in the future: clamp it to now instead of dropping it. Far-future stamps are bogus.
+        private static readonly long SkewTicks = TimeSpan.FromHours(1).Ticks;
+
+        internal static long StampTicks(System.Runtime.InteropServices.ComTypes.FILETIME time, long now)
         {
             long ticks = ((long)time.dwHighDateTime << 32) | (uint)time.dwLowDateTime;
-            return ticks > 0 && ticks <= now ? ticks : 0;
+            if (ticks <= 0 || ticks > now + SkewTicks) return 0;
+            return ticks < now ? ticks : now;
         }
 
         private static bool IsNoiseExtension(string name)

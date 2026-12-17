@@ -119,6 +119,23 @@ namespace FilePickerTeleport
                 cts.Cancel();
                 Check(RecentFiles.Find(roots, 5, TimeSpan.FromSeconds(2), cts.Token).Count == 0, "cancelled scan returns empty");
             }
+
+            // Clock skew: a stamp a few minutes ahead clamps to now; a far-future or empty one is dropped.
+            long now = DateTime.UtcNow.ToFileTimeUtc();
+            Check(RecentFiles.StampTicks(Stamp(now - 600000000L), now) == now - 600000000L, "past stamp kept");
+            Check(RecentFiles.StampTicks(Stamp(now + 3000000000L), now) == now, "slightly future stamp clamps to now");
+            Check(RecentFiles.StampTicks(Stamp(now + TimeSpan.FromDays(2).Ticks), now) == 0, "far future stamp dropped");
+            Check(RecentFiles.StampTicks(Stamp(0), now) == 0, "empty stamp dropped");
+            string skewed = Make(root, @"skew\ahead.txt");
+            File.SetCreationTimeUtc(skewed, DateTime.UtcNow.AddMinutes(5));
+            File.SetLastWriteTimeUtc(skewed, DateTime.UtcNow.AddMinutes(5));
+            List<RecentFile> top = RecentFiles.Find(new[] { root }, 1, TimeSpan.FromSeconds(2));
+            Check(top.Count == 1 && top[0].Path == skewed, "file saved slightly in the future ranks newest");
+        }
+
+        private static System.Runtime.InteropServices.ComTypes.FILETIME Stamp(long ticks)
+        {
+            return new System.Runtime.InteropServices.ComTypes.FILETIME { dwHighDateTime = (int)(ticks >> 32), dwLowDateTime = (int)(ticks & 0xffffffffL) };
         }
 
         private static void SettingsTests(string root)

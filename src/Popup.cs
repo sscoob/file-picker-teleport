@@ -153,6 +153,8 @@ namespace FilePickerTeleport
             scanCts = cts;
 
             target = Native.GetForegroundWindow();
+            // Opened from the tray menu: there is no window to fill or give focus back to.
+            if (Native.IsOwnWindow(target)) target = IntPtr.Zero;
             targetIsDialog = FileDialogFiller.IsFileDialog(target);
             title.Text = targetIsDialog ? "Teleport a file here" : "Copy a recent file";
             footer.Text = targetIsDialog
@@ -201,7 +203,7 @@ namespace FilePickerTeleport
                     Path = f.Path,
                     Number = (rows.Count + 1).ToString(),
                     Name = System.IO.Path.GetFileName(f.Path),
-                    Detail = FolderLabel(f.Path) + "  ·  " + RecentFiles.FormatSize(f.Size) + "  ·  " + Ago(now - f.WhenUtc),
+                    Detail = FolderLabel(f.Path) + "  ·  " + RecentFiles.FormatSize(f.Size) + (f.WhenTicks > 0 ? "  ·  " + Ago(now - f.WhenUtc) : ""),
                     Thumb = cached
                 });
             }
@@ -256,7 +258,10 @@ namespace FilePickerTeleport
         private void OnTextInput(object sender, TextCompositionEventArgs e)
         {
             if (picking || string.IsNullOrEmpty(e.Text)) return;
-            if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) != 0) return;
+            // AltGr arrives as Ctrl+Alt and types real characters (@, €, \ on many layouts).
+            ModifierKeys mods = Keyboard.Modifiers;
+            bool altGr = (mods & (ModifierKeys.Control | ModifierKeys.Alt)) == (ModifierKeys.Control | ModifierKeys.Alt);
+            if ((mods & ModifierKeys.Windows) != 0 || (!altGr && (mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0)) return;
             char c = e.Text[0];
             if (char.IsControl(c) || (c >= '1' && c <= '5') || (c == ' ' && query.Length == 0)) return;
             if (query.Length >= MaxQueryLength) return;
@@ -290,6 +295,8 @@ namespace FilePickerTeleport
             }
             if (key != Key.Escape && key != Key.Enter && NumberOf(key) < 0) return;
             if ((mods & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) != 0) return;
+            // Shift+1 types "!" into the filter; it must not pick file 1.
+            if ((mods & ModifierKeys.Shift) != 0 && NumberOf(key) >= 0) return;
             if (!e.IsRepeat) pressed = key;
             e.Handled = true;
         }
@@ -319,19 +326,30 @@ namespace FilePickerTeleport
             HidePopup();
         }
 
-        private void Reveal(Row row)
+        private async void Reveal(Row row)
         {
             if (row == null || picking) return;
             string path = row.Path;
             IntPtr into = target;
-            HidePopup();
-            if (!File.Exists(RecentFiles.ExtendedPath(path)))
+            picking = true;
+            try
             {
-                Toast.Show("That file was moved or deleted.", into);
-                return;
+                // Off the UI thread: a dead network folder must not freeze the popup.
+                bool exists = await Task.Run(() => File.Exists(RecentFiles.ExtendedPath(path)));
+                if (!exists)
+                {
+                    if (IsVisible) GiveBackFocus();
+                    Toast.Show("That file was moved or deleted.", into);
+                    return;
+                }
+                // Still the foreground app here, so Explorer (often an existing process) may come to the front.
+                const int anyProcess = -1;
+                Native.AllowSetForegroundWindow(anyProcess);
+                try { Process.Start("explorer.exe", "/select,\"" + path + "\""); }
+                catch (Exception) { Toast.Show("Could not open Explorer.", into); }
+                HidePopup();
             }
-            try { Process.Start("explorer.exe", "/select,\"" + path + "\""); }
-            catch (Exception) { Toast.Show("Could not open Explorer.", into); }
+            finally { picking = false; }
         }
 
         private async void Pick(Row row, bool forceCopy)
@@ -380,7 +398,7 @@ namespace FilePickerTeleport
             return string.IsNullOrEmpty(leaf) ? dir : leaf;
         }
 
-        private static string Ago(TimeSpan t)
+        internal static string Ago(TimeSpan t)
         {
             if (t.TotalMinutes < 1) return "just now";
             if (t.TotalHours < 1) return (int)t.TotalMinutes + " min ago";
