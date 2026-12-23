@@ -11,6 +11,36 @@ using Forms = System.Windows.Forms;
 
 namespace FilePickerTeleport
 {
+    internal sealed class DarkMenuTable : Forms.ProfessionalColorTable
+    {
+        private static readonly Color Bg = Color.FromArgb(0x14, 0x14, 0x14);
+        private static readonly Color Hover = Color.FromArgb(0x24, 0x24, 0x24);
+        private static readonly Color Edge = Color.FromArgb(0x2E, 0x2E, 0x2E);
+
+        public override Color ToolStripDropDownBackground { get { return Bg; } }
+        public override Color ImageMarginGradientBegin { get { return Bg; } }
+        public override Color ImageMarginGradientMiddle { get { return Bg; } }
+        public override Color ImageMarginGradientEnd { get { return Bg; } }
+        public override Color MenuBorder { get { return Edge; } }
+        public override Color MenuItemBorder { get { return Hover; } }
+        public override Color MenuItemSelected { get { return Hover; } }
+        public override Color MenuItemSelectedGradientBegin { get { return Hover; } }
+        public override Color MenuItemSelectedGradientEnd { get { return Hover; } }
+        public override Color SeparatorDark { get { return Edge; } }
+        public override Color SeparatorLight { get { return Bg; } }
+    }
+
+    internal sealed class DarkMenuRenderer : Forms.ToolStripProfessionalRenderer
+    {
+        public DarkMenuRenderer() : base(new DarkMenuTable()) { RoundedEdges = false; }
+
+        protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = Color.FromArgb(0xF0, 0xF0, 0xF0);
+            base.OnRenderItemText(e);
+        }
+    }
+
     internal sealed class App : Application
     {
         private const int HotkeyId = 1, WmHotkey = 0x0312;
@@ -24,6 +54,7 @@ namespace FilePickerTeleport
         private RegisteredWaitHandle openWait;
         private HwndSource messages;
         private Forms.NotifyIcon tray;
+        private Forms.ToolStripMenuItem openMenuItem;
         private DispatcherTimer trimTimer;
         private Popup popup;
         private SettingsWindow settingsWindow;
@@ -57,7 +88,11 @@ namespace FilePickerTeleport
             trimTimer.Tick += delegate
             {
                 trimTimer.Stop();
-                if ((popup == null || !popup.IsVisible) && settingsWindow == null) Native.TrimWorkingSet();
+                if ((popup == null || !popup.IsVisible) && settingsWindow == null)
+                {
+                    if (popup != null) popup.ClearIdleCache();
+                    Native.TrimWorkingSet();
+                }
             };
             popup = new Popup(Settings, ScheduleTrim);
             AddTrayIcon();
@@ -76,17 +111,25 @@ namespace FilePickerTeleport
             trimTimer.Start();
         }
 
-        private void UpdateTrayTooltip()
+        private void UpdateTrayLabels()
         {
+            string shortcut = Describe(Settings.Modifiers, Settings.Key);
+            if (openMenuItem != null) openMenuItem.ShortcutKeyDisplayString = shortcut;
             if (tray == null) return;
-            string tip = "File Picker Teleport (" + Describe(Settings.Modifiers, Settings.Key) + ")";
+            string tip = "File Picker Teleport (" + shortcut + ")";
             tray.Text = tip.Length < 64 ? tip : "File Picker Teleport";
         }
 
         private void AddTrayIcon()
         {
-            var menu = new Forms.ContextMenuStrip();
-            menu.Items.Add("Show recent files", null, delegate { popup.Toggle(); });
+            var menu = new Forms.ContextMenuStrip
+            {
+                ShowImageMargin = false,
+                Renderer = new DarkMenuRenderer(),
+                Font = new Font("Segoe UI", 9.5f)
+            };
+            openMenuItem = new Forms.ToolStripMenuItem("Show recent files", null, delegate { popup.Toggle(); });
+            menu.Items.Add(openMenuItem);
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Settings", null, delegate { ShowSettings(); });
             menu.Items.Add("Quit", null, delegate { Shutdown(); });
@@ -129,7 +172,7 @@ namespace FilePickerTeleport
         {
             ReleaseHotkey();
             HotkeyWorks = Native.RegisterHotKey(messages.Handle, HotkeyId, (uint)Settings.Modifiers | NoRepeat, (uint)KeyInterop.VirtualKeyFromKey(Settings.Key));
-            UpdateTrayTooltip();
+            UpdateTrayLabels();
             return HotkeyWorks;
         }
 

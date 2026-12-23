@@ -2,65 +2,171 @@ namespace FilePickerTeleport
 {
     internal static class Theme
     {
-        private const string Ns = " xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'";
+        private const string Ns =
+            " xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'" +
+            " xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'" +
+            " xmlns:local='clr-namespace:FilePickerTeleport;assembly=FilePickerTeleport'";
 
-        // Black, white, one accent.
+        // Black, white, one accent (#FF5C1A).
         private const string Resources = @"
   <SolidColorBrush x:Key='Accent' Color='#FF5C1A'/>
-  <SolidColorBrush x:Key='Soft' Color='#A3A3A3'/>
+  <SolidColorBrush x:Key='Soft' Color='#9A9A9A'/>
+  <SolidColorBrush x:Key='Muted' Color='#727272'/>
   <SolidColorBrush x:Key='{x:Static SystemColors.ControlBrushKey}' Color='#0B0B0B'/>
-  <Style TargetType='TextBlock'><Setter Property='Foreground' Value='White'/><Setter Property='FontFamily' Value='Segoe UI'/><Setter Property='FontSize' Value='14'/></Style>
+  <Style TargetType='TextBlock'>
+    <Setter Property='Foreground' Value='#F5F5F5'/>
+    <Setter Property='FontFamily' Value='Segoe UI'/>
+    <Setter Property='FontSize' Value='14'/>
+  </Style>
+  <Style TargetType='ToolTip'>
+    <Setter Property='HasDropShadow' Value='True'/>
+    <Setter Property='MaxWidth' Value='440'/>
+    <Setter Property='Foreground' Value='#F0F0F0'/>
+    <Setter Property='FontFamily' Value='Segoe UI'/>
+    <Setter Property='FontSize' Value='12'/>
+    <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ToolTip'>
+      <Border Background='#161616' BorderBrush='#383838' BorderThickness='1' CornerRadius='6' Padding='9,5'>
+        <ContentPresenter/>
+      </Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType='Button'>
-    <Setter Property='Foreground' Value='White'/><Setter Property='FontFamily' Value='Segoe UI'/><Setter Property='FontSize' Value='14'/>
-    <Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+    <Setter Property='Foreground' Value='#F5F5F5'/>
+    <Setter Property='FontFamily' Value='Segoe UI'/>
+    <Setter Property='FontSize' Value='13'/>
+    <Setter Property='FontWeight' Value='Medium'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
-      <Border x:Name='B' Background='#1C1C1C' BorderBrush='#3A3A3A' BorderThickness='1' CornerRadius='8' Padding='14,8'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
+      <Border x:Name='B' Background='#1B1B1B' BorderBrush='#343434' BorderThickness='1' CornerRadius='8' Padding='13,7'>
+        <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+      </Border>
       <ControlTemplate.Triggers>
-        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#2A2A2A'/></Trigger>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#262626'/><Setter TargetName='B' Property='BorderBrush' Value='#4A4A4A'/></Trigger>
+        <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#141414'/></Trigger>
         <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#FF5C1A'/></Trigger>
-        <Trigger Property='IsEnabled' Value='False'><Setter TargetName='B' Property='Opacity' Value='0.4'/></Trigger>
+        <Trigger Property='IsEnabled' Value='False'><Setter TargetName='B' Property='Opacity' Value='0.38'/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key='GhostButton' TargetType='Button'>
+    <Setter Property='Foreground' Value='#9A9A9A'/>
+    <Setter Property='FontFamily' Value='Segoe UI'/>
+    <Setter Property='FontSize' Value='12.5'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+    <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+      <Border x:Name='B' Background='Transparent' BorderBrush='Transparent' BorderThickness='1' CornerRadius='7' Padding='10,7'>
+        <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#1D1D1D'/><Setter Property='Foreground' Value='White'/></Trigger>
+        <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#FF5C1A'/></Trigger>
+        <Trigger Property='IsEnabled' Value='False'><Setter TargetName='B' Property='Opacity' Value='0.38'/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key='IconAction' TargetType='Button'>
+    <Setter Property='Width' Value='26'/>
+    <Setter Property='Height' Value='26'/>
+    <Setter Property='Focusable' Value='False'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+    <Setter Property='Foreground' Value='#9A9A9A'/>
+    <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+      <Border x:Name='B' Background='#222222' BorderBrush='#323232' BorderThickness='1' CornerRadius='6'>
+        <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#2F2F2F'/><Setter TargetName='B' Property='BorderBrush' Value='#FF5C1A'/><Setter Property='Foreground' Value='White'/></Trigger>
+        <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#181818'/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key='PagerButton' TargetType='Button'>
+    <Setter Property='Width' Value='22'/>
+    <Setter Property='Height' Value='22'/>
+    <Setter Property='Focusable' Value='False'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+    <Setter Property='Foreground' Value='#B0B0B0'/>
+    <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+      <Border x:Name='B' Background='#171717' BorderBrush='#2B2B2B' BorderThickness='1' CornerRadius='5'>
+        <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#262626'/><Setter Property='Foreground' Value='White'/></Trigger>
+        <Trigger Property='IsEnabled' Value='False'><Setter TargetName='B' Property='Opacity' Value='0.3'/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key='Keycap' TargetType='Border'>
+    <Setter Property='Background' Value='#181818'/>
+    <Setter Property='BorderBrush' Value='#2E2E2E'/>
+    <Setter Property='BorderThickness' Value='1'/>
+    <Setter Property='CornerRadius' Value='4'/>
+    <Setter Property='Padding' Value='5,1'/>
+    <Setter Property='VerticalAlignment' Value='Center'/>
   </Style>
   <Style TargetType='ListBoxItem'>
     <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
     <Setter Property='HorizontalContentAlignment' Value='Stretch'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListBoxItem'>
-      <Border x:Name='B' Background='Transparent' BorderBrush='Transparent' BorderThickness='3,0,0,0' CornerRadius='6' Padding='9,7'><ContentPresenter/></Border>
+      <Border x:Name='B' Background='Transparent' BorderBrush='Transparent' BorderThickness='1' CornerRadius='9' Padding='6,7,10,7' Margin='0,1'>
+        <DockPanel>
+          <Border x:Name='Bar' DockPanel.Dock='Left' Width='3' Height='24' CornerRadius='1.5' Background='Transparent' VerticalAlignment='Center' Margin='0,0,7,0'/>
+          <ContentPresenter/>
+        </DockPanel>
+      </Border>
       <ControlTemplate.Triggers>
-        <Trigger Property='IsSelected' Value='True'><Setter TargetName='B' Property='Background' Value='#1F1F1F'/><Setter TargetName='B' Property='BorderBrush' Value='#FF5C1A'/></Trigger>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#141414'/></Trigger>
+        <Trigger Property='IsSelected' Value='True'>
+          <Setter TargetName='B' Property='Background' Value='#1B1B1B'/>
+          <Setter TargetName='B' Property='BorderBrush' Value='#2E2E2E'/>
+          <Setter TargetName='Bar' Property='Background' Value='#FF5C1A'/>
+        </Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style TargetType='ListBox'><Setter Property='Background' Value='Transparent'/><Setter Property='BorderThickness' Value='0'/><Setter Property='Foreground' Value='White'/><Setter Property='ScrollViewer.HorizontalScrollBarVisibility' Value='Disabled'/></Style>
+  <Style TargetType='ListBox'>
+    <Setter Property='Background' Value='Transparent'/>
+    <Setter Property='BorderThickness' Value='0'/>
+    <Setter Property='Foreground' Value='White'/>
+    <Setter Property='ScrollViewer.HorizontalScrollBarVisibility' Value='Disabled'/>
+  </Style>
   <Style TargetType='CheckBox'>
-    <Setter Property='Foreground' Value='White'/><Setter Property='FontFamily' Value='Segoe UI'/><Setter Property='FontSize' Value='14'/>
-    <Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+    <Setter Property='Foreground' Value='White'/>
+    <Setter Property='FontFamily' Value='Segoe UI'/>
+    <Setter Property='FontSize' Value='14'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'>
-      <StackPanel Orientation='Horizontal' VerticalAlignment='Center' Background='Transparent'>
-        <Border x:Name='Box' Width='18' Height='18' Background='#1C1C1C' BorderBrush='#4A4A4A' BorderThickness='1' CornerRadius='4' Margin='0,0,10,0' VerticalAlignment='Center'>
-          <Path x:Name='Check' Data='M 3.5,8.5 L 7,12 L 13.5,5' Stroke='White' StrokeThickness='2' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' Visibility='Collapsed'/>
-        </Border>
-        <ContentPresenter VerticalAlignment='Center'/>
-      </StackPanel>
+      <Border x:Name='Track' Width='42' Height='24' Background='#252525' BorderBrush='#383838' BorderThickness='1' CornerRadius='12' Padding='2'>
+        <Border x:Name='Knob' Width='18' Height='18' Background='#D4D4D4' CornerRadius='9' HorizontalAlignment='Left'/>
+      </Border>
       <ControlTemplate.Triggers>
-        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Box' Property='Background' Value='#2A2A2A'/><Setter TargetName='Box' Property='BorderBrush' Value='#737373'/></Trigger>
-        <Trigger Property='IsChecked' Value='True'><Setter TargetName='Box' Property='Background' Value='#FF5C1A'/><Setter TargetName='Box' Property='BorderBrush' Value='#FF5C1A'/><Setter TargetName='Check' Property='Visibility' Value='Visible'/></Trigger>
-        <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Box' Property='BorderBrush' Value='White'/></Trigger>
-        <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.4'/></Trigger>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Track' Property='BorderBrush' Value='#585858'/></Trigger>
+        <Trigger Property='IsChecked' Value='True'>
+          <Setter TargetName='Track' Property='Background' Value='#FF5C1A'/>
+          <Setter TargetName='Track' Property='BorderBrush' Value='#FF5C1A'/>
+          <Setter TargetName='Knob' Property='Background' Value='White'/>
+          <Setter TargetName='Knob' Property='HorizontalAlignment' Value='Right'/>
+        </Trigger>
+        <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Track' Property='BorderBrush' Value='White'/></Trigger>
+        <Trigger Property='IsEnabled' Value='False'><Setter TargetName='Track' Property='Opacity' Value='0.4'/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType='ScrollBar'>
-    <Setter Property='Background' Value='#0B0B0B'/>
-    <Setter Property='Width' Value='10'/><Setter Property='MinWidth' Value='10'/>
+    <Setter Property='Background' Value='Transparent'/>
+    <Setter Property='Width' Value='9'/><Setter Property='MinWidth' Value='9'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'>
       <Grid Background='{TemplateBinding Background}'>
         <Track x:Name='PART_Track' IsDirectionReversed='True' Margin='2'>
           <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'>
-            <Border x:Name='T' Background='#3A3A3A' CornerRadius='3'/>
+            <Border x:Name='T' Background='#343434' CornerRadius='3'/>
             <ControlTemplate.Triggers>
-              <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='T' Property='Background' Value='#5A5A5A'/></Trigger>
+              <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='T' Property='Background' Value='#545454'/></Trigger>
               <Trigger Property='IsDragging' Value='True'><Setter TargetName='T' Property='Background' Value='#FF5C1A'/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
@@ -70,14 +176,14 @@ namespace FilePickerTeleport
     <Style.Triggers>
       <Trigger Property='Orientation' Value='Horizontal'>
         <Setter Property='Width' Value='Auto'/><Setter Property='MinWidth' Value='0'/>
-        <Setter Property='Height' Value='10'/><Setter Property='MinHeight' Value='10'/>
+        <Setter Property='Height' Value='9'/><Setter Property='MinHeight' Value='9'/>
         <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'>
           <Grid Background='{TemplateBinding Background}'>
             <Track x:Name='PART_Track' IsDirectionReversed='False' Margin='2'>
               <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'>
-                <Border x:Name='T' Background='#3A3A3A' CornerRadius='3'/>
+                <Border x:Name='T' Background='#343434' CornerRadius='3'/>
                 <ControlTemplate.Triggers>
-                  <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='T' Property='Background' Value='#5A5A5A'/></Trigger>
+                  <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='T' Property='Background' Value='#545454'/></Trigger>
                   <Trigger Property='IsDragging' Value='True'><Setter TargetName='T' Property='Background' Value='#FF5C1A'/></Trigger>
                 </ControlTemplate.Triggers>
               </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
@@ -88,27 +194,140 @@ namespace FilePickerTeleport
     </Style.Triggers>
   </Style>";
 
-        public const string Popup = "<Border" + Ns + @" Background='#0B0B0B' BorderBrush='#333333' BorderThickness='1' CornerRadius='14' Padding='12'>
+        public const string Popup = "<Border" + Ns + @" Margin='16' Background='#0B0B0B' BorderBrush='#2E2E2E' BorderThickness='1' CornerRadius='14'>
+<Border.Effect><DropShadowEffect BlurRadius='22' ShadowDepth='6' Direction='270' Opacity='0.65' Color='#000000' RenderingBias='Performance'/></Border.Effect>
 <Border.Resources>" + Resources + @"</Border.Resources>
 <DockPanel>
-  <DockPanel DockPanel.Dock='Top' Margin='12,4,12,10'>
-    <Border x:Name='FilterBadge' DockPanel.Dock='Right' Background='#1C1C1C' BorderBrush='#FF5C1A' BorderThickness='1' CornerRadius='6' Padding='8,2' Visibility='Collapsed' VerticalAlignment='Center'>
-      <TextBlock x:Name='FilterText' FontSize='12' Foreground='White'/>
-    </Border>
-    <TextBlock x:Name='Title' FontSize='16' FontWeight='SemiBold' VerticalAlignment='Center'/>
-  </DockPanel>
-  <TextBlock x:Name='Footer' DockPanel.Dock='Bottom' FontSize='12' Foreground='{StaticResource Soft}' Margin='12,10,12,2'/>
-  <Grid Height='290'>
-    <TextBlock x:Name='Status' Foreground='{StaticResource Soft}' HorizontalAlignment='Center' VerticalAlignment='Center' AutomationProperties.LiveSetting='Polite'/>
+  <Border DockPanel.Dock='Top' BorderBrush='#1D1D1D' BorderThickness='0,0,0,1' Padding='16,13,14,12'>
+    <DockPanel>
+      <StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Center'>
+        <Border x:Name='FilterBadge' Background='#231209' BorderBrush='#FF5C1A' BorderThickness='1' CornerRadius='6' Padding='8,3,6,3' Visibility='Collapsed' VerticalAlignment='Center'>
+          <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
+            <Path Data='M 4.5,0 A 4.5,4.5 0 1 0 4.5,9 A 4.5,4.5 0 1 0 4.5,0 M 7.8,7.8 L 10.8,10.8' Stroke='#FF5C1A' StrokeThickness='1.4' StrokeEndLineCap='Round' VerticalAlignment='Center' Margin='0,0,6,0'/>
+            <TextBlock x:Name='FilterText' FontSize='12' FontWeight='Medium' Foreground='White' VerticalAlignment='Center' MaxWidth='140' TextTrimming='CharacterEllipsis'/>
+            <Button x:Name='ClearFilter' Focusable='False' Cursor='Hand' Margin='6,0,0,0' VerticalAlignment='Center' ToolTip='Clear filter (Esc)'>
+              <Button.Template><ControlTemplate TargetType='Button'>
+                <Border x:Name='CB' Background='Transparent' CornerRadius='3' Padding='3,1'>
+                  <TextBlock x:Name='CT' Text='&#x2715;' FontSize='10' Foreground='#B0B0B0'/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='CB' Property='Background' Value='#3A1C0E'/><Setter TargetName='CT' Property='Foreground' Value='White'/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate></Button.Template>
+            </Button>
+          </StackPanel>
+        </Border>
+        <StackPanel x:Name='Pager' Orientation='Horizontal' Visibility='Collapsed' VerticalAlignment='Center' Margin='8,0,0,0'>
+          <Button x:Name='PrevPage' Style='{StaticResource PagerButton}' ToolTip='Previous 5 (Left / PageUp)'>
+            <Path Data='M 4,0 L 0,4 L 4,8' Stroke='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}' StrokeThickness='1.5' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round'/>
+          </Button>
+          <TextBlock x:Name='PageText' FontSize='11' Foreground='#8A8A8A' VerticalAlignment='Center' Margin='6,0'/>
+          <Button x:Name='NextPage' Style='{StaticResource PagerButton}' ToolTip='Next 5 (Right / PageDown)'>
+            <Path Data='M 0,0 L 4,4 L 0,8' Stroke='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}' StrokeThickness='1.5' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round'/>
+          </Button>
+        </StackPanel>
+        <Border x:Name='ModeBadge' Background='#151515' BorderBrush='#262626' BorderThickness='1' CornerRadius='6' Padding='7,2' Margin='8,0,0,0' VerticalAlignment='Center'>
+          <TextBlock x:Name='ModeText' FontSize='11' Foreground='#8A8A8A'/>
+        </Border>
+      </StackPanel>
+      <TextBlock x:Name='Title' FontSize='15' FontWeight='SemiBold' Foreground='#F5F5F5' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
+    </DockPanel>
+  </Border>
+  <Border DockPanel.Dock='Bottom' Background='#0E0E0E' BorderBrush='#1D1D1D' BorderThickness='0,1,0,0' CornerRadius='0,0,13,13' Padding='14,9'>
+    <DockPanel>
+      <StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Center'>
+        <Border Style='{StaticResource Keycap}'><TextBlock Text='Esc' FontSize='10.5' Foreground='#C8C8C8'/></Border>
+        <TextBlock x:Name='FooterEsc' Text='close' FontSize='11' Foreground='#787878' Margin='5,0,0,0' VerticalAlignment='Center'/>
+      </StackPanel>
+      <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
+        <Border Style='{StaticResource Keycap}'><TextBlock Text='1&#x2013;5' FontSize='10.5' Foreground='#C8C8C8'/></Border>
+        <TextBlock x:Name='FooterAction' Text='fill' FontSize='11' Foreground='#787878' Margin='5,0,12,0' VerticalAlignment='Center'/>
+        <Border Style='{StaticResource Keycap}'><TextBlock Text='Type' FontSize='10.5' Foreground='#C8C8C8'/></Border>
+        <TextBlock Text='filter' FontSize='11' Foreground='#787878' Margin='5,0,12,0' VerticalAlignment='Center'/>
+        <StackPanel x:Name='FooterCopyHint' Orientation='Horizontal' VerticalAlignment='Center'>
+          <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+C' FontSize='10.5' Foreground='#C8C8C8'/></Border>
+          <TextBlock Text='copy' FontSize='11' Foreground='#787878' Margin='5,0,12,0' VerticalAlignment='Center'/>
+        </StackPanel>
+        <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+E' FontSize='10.5' Foreground='#C8C8C8'/></Border>
+        <TextBlock Text='reveal' FontSize='11' Foreground='#787878' Margin='5,0,0,0' VerticalAlignment='Center'/>
+      </StackPanel>
+    </DockPanel>
+  </Border>
+  <Grid Height='312' Margin='8,6'>
+    <TextBlock x:Name='Status' Foreground='{StaticResource Soft}' FontSize='13' HorizontalAlignment='Center' VerticalAlignment='Center' AutomationProperties.LiveSetting='Polite'/>
     <ListBox x:Name='List' IsTextSearchEnabled='False' AutomationProperties.Name='Recent files' KeyboardNavigation.DirectionalNavigation='Cycle'>
-      <ListBox.ItemContainerStyle><Style TargetType='ListBoxItem' BasedOn='{StaticResource {x:Type ListBoxItem}}'><Setter Property='AutomationProperties.Name' Value='{Binding Spoken}'/></Style></ListBox.ItemContainerStyle>
+      <ListBox.ItemContainerStyle>
+        <Style TargetType='ListBoxItem' BasedOn='{StaticResource {x:Type ListBoxItem}}'>
+          <Setter Property='AutomationProperties.Name' Value='{Binding Spoken}'/>
+        </Style>
+      </ListBox.ItemContainerStyle>
       <ListBox.ItemTemplate><DataTemplate>
-        <DockPanel Height='42' Background='Transparent'>
-          <TextBlock DockPanel.Dock='Left' Text='{Binding Number}' Foreground='{StaticResource Accent}' FontFamily='Segoe UI' FontSize='14' FontWeight='SemiBold' Width='20' VerticalAlignment='Center'/>
-          <Image DockPanel.Dock='Left' Source='{Binding Thumb}' Width='42' Height='42' Margin='0,0,12,0' RenderOptions.BitmapScalingMode='HighQuality'/>
+        <DockPanel Height='44' Background='Transparent'>
+          <Border DockPanel.Dock='Left' Width='22' Height='22' CornerRadius='6' BorderThickness='1' Margin='0,0,10,0' VerticalAlignment='Center'>
+            <Border.Style>
+              <Style TargetType='Border'>
+                <Setter Property='Background' Value='#161616'/>
+                <Setter Property='BorderBrush' Value='#2B2B2B'/>
+                <Style.Triggers>
+                  <DataTrigger Binding='{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}' Value='True'>
+                    <Setter Property='Background' Value='#FF5C1A'/>
+                    <Setter Property='BorderBrush' Value='#FF5C1A'/>
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Border.Style>
+            <TextBlock Text='{Binding Number}' FontFamily='Segoe UI' FontSize='12' FontWeight='Bold' HorizontalAlignment='Center' VerticalAlignment='Center'>
+              <TextBlock.Style>
+                <Style TargetType='TextBlock'>
+                  <Setter Property='Foreground' Value='#9E9E9E'/>
+                  <Style.Triggers>
+                    <DataTrigger Binding='{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}' Value='True'>
+                      <Setter Property='Foreground' Value='#0B0B0B'/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </Border>
+          <Border DockPanel.Dock='Left' Width='40' Height='40' CornerRadius='8' Background='#151515' BorderBrush='#252525' BorderThickness='1' Margin='0,0,12,0' VerticalAlignment='Center' ClipToBounds='True'>
+            <Image Source='{Binding Thumb}' Stretch='Uniform' Margin='2' RenderOptions.BitmapScalingMode='HighQuality'/>
+          </Border>
+          <StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Center' Margin='10,0,0,0'>
+            <TextBlock Text='{Binding Age}' FontFamily='Segoe UI' FontSize='11.5' VerticalAlignment='Center'>
+              <TextBlock.Style>
+                <Style TargetType='TextBlock'>
+                  <Setter Property='Foreground' Value='#747474'/>
+                  <Style.Triggers>
+                    <DataTrigger Binding='{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}' Value='True'>
+                      <Setter Property='Foreground' Value='#B8B8B8'/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+            <StackPanel Orientation='Horizontal' Margin='8,0,0,0' VerticalAlignment='Center'>
+              <StackPanel.Style>
+                <Style TargetType='StackPanel'>
+                  <Setter Property='Visibility' Value='Collapsed'/>
+                  <Style.Triggers>
+                    <DataTrigger Binding='{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}' Value='True'>
+                      <Setter Property='Visibility' Value='Visible'/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </StackPanel.Style>
+              <Button Tag='Copy' Style='{StaticResource IconAction}' ToolTip='Copy file &amp; path (Ctrl+C)'>
+                <Path Data='M 3,3 L 9,3 L 9,10 L 3,10 Z M 0.5,7 L 0.5,0.5 L 6.5,0.5' Stroke='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}' StrokeThickness='1.2' StrokeLineJoin='Round' Stretch='Uniform' Width='12' Height='12'/>
+              </Button>
+              <Button Tag='Reveal' Style='{StaticResource IconAction}' Margin='4,0,0,0' ToolTip='Reveal in Explorer (Ctrl+E)'>
+                <Path Data='M 0.5,2.5 L 4.5,2.5 L 6,4 L 11.5,4 L 11.5,10.5 L 0.5,10.5 Z' Stroke='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}' StrokeThickness='1.2' StrokeLineJoin='Round' Stretch='Uniform' Width='12' Height='12'/>
+              </Button>
+            </StackPanel>
+          </StackPanel>
           <StackPanel VerticalAlignment='Center'>
-            <TextBlock Text='{Binding Name}' Foreground='White' FontFamily='Segoe UI' FontSize='14' TextTrimming='CharacterEllipsis'/>
-            <TextBlock Text='{Binding Detail}' FontFamily='Segoe UI' FontSize='12' Foreground='{StaticResource Soft}' TextTrimming='CharacterEllipsis'/>
+            <TextBlock Foreground='#F5F5F5' FontFamily='Segoe UI' FontSize='13.5' FontWeight='Medium' TextTrimming='CharacterEllipsis'
+                       local:TextHighlight.Text='{Binding Name}' local:TextHighlight.Query='{Binding Query}'/>
+            <TextBlock Text='{Binding Detail}' FontFamily='Segoe UI' FontSize='11.5' Foreground='{StaticResource Soft}' TextTrimming='CharacterEllipsis' Margin='0,2,0,0'/>
           </StackPanel>
         </DockPanel>
       </DataTemplate></ListBox.ItemTemplate>
@@ -116,25 +335,97 @@ namespace FilePickerTeleport
   </Grid>
 </DockPanel></Border>";
 
-        public const string Toast = "<Border" + Ns + @" Background='#0B0B0B' BorderBrush='#333333' BorderThickness='1' CornerRadius='10' Padding='18,12'>
-<TextBlock x:Name='Message' Foreground='White' FontFamily='Segoe UI' FontSize='14'/></Border>";
+        public const string Toast = "<Border" + Ns + @" Margin='12' Background='#111111' BorderBrush='#303030' BorderThickness='1' CornerRadius='10' Padding='15,10'>
+<Border.Effect><DropShadowEffect BlurRadius='16' ShadowDepth='4' Direction='270' Opacity='0.55' Color='#000000' RenderingBias='Performance'/></Border.Effect>
+<StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
+  <Border Width='7' Height='7' CornerRadius='4' Background='#FF5C1A' VerticalAlignment='Center' Margin='0,0,10,0'/>
+  <TextBlock x:Name='Message' Foreground='#F5F5F5' FontFamily='Segoe UI' FontSize='13.5' FontWeight='Medium'/>
+</StackPanel></Border>";
 
-        public const string Settings = "<StackPanel" + Ns + @" Margin='28'>
+        public const string Settings = "<StackPanel" + Ns + @" Margin='24,22,24,20'>
 <StackPanel.Resources>" + Resources + @"</StackPanel.Resources>
-  <TextBlock FontSize='22' FontWeight='SemiBold'>File Picker Teleport</TextBlock>
-  <TextBlock Foreground='{StaticResource Soft}' TextWrapping='Wrap' Margin='0,6,0,0'>When an app asks you to pick a file, press the shortcut. Choose one of your 5 newest files, or type to filter, then press Enter.</TextBlock>
-  <TextBlock FontWeight='SemiBold' Margin='0,24,0,8'>Shortcut</TextBlock>
-  <Button x:Name='Hotkey' HorizontalAlignment='Left' MinWidth='200'/>
-  <TextBlock x:Name='Error' Foreground='{StaticResource Accent}' FontSize='12' TextWrapping='Wrap' Margin='0,6,0,0' AutomationProperties.LiveSetting='Assertive'/>
-  <TextBlock FontWeight='SemiBold' Margin='0,16,0,8'>Folders to look in</TextBlock>
-  <Border BorderBrush='#333333' BorderThickness='1' CornerRadius='8' Padding='4'><ListBox x:Name='Folders' Height='180' ScrollViewer.HorizontalScrollBarVisibility='Auto' AutomationProperties.Name='Folders to look in'/></Border>
-  <StackPanel Orientation='Horizontal' Margin='0,10,0,0'>
-    <Button x:Name='Add' Margin='0,0,10,0'>Add folder</Button>
-    <Button x:Name='Remove'>Remove selected</Button>
+  <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
+    <TextBlock FontSize='21' FontWeight='SemiBold' VerticalAlignment='Center'>File Picker Teleport</TextBlock>
+    <Border Background='#171717' BorderBrush='#2D2D2D' BorderThickness='1' CornerRadius='5' Padding='7,2' Margin='10,2,0,0' VerticalAlignment='Center'>
+      <TextBlock x:Name='Version' Foreground='#FF5C1A' FontSize='11' FontWeight='SemiBold'/>
+    </Border>
   </StackPanel>
-  <CheckBox x:Name='Startup' Margin='0,24,0,0' Foreground='White' FontFamily='Segoe UI' FontSize='14' VerticalContentAlignment='Center'>Start with Windows</CheckBox>
-  <TextBlock Foreground='{StaticResource Soft}' FontSize='12' TextWrapping='Wrap' Margin='0,20,0,0'>You can close this window. The app stays by the clock. Right-click its icon to quit.</TextBlock>
-  <TextBlock x:Name='Version' Foreground='#5A5A5A' FontSize='11' Margin='0,8,0,0'/>
+  <TextBlock Foreground='{StaticResource Soft}' FontSize='13' TextWrapping='Wrap' Margin='0,5,0,18'>Press your shortcut in any file dialog to teleport a recent file, or type to filter.</TextBlock>
+
+  <Border Background='#121212' BorderBrush='#242424' BorderThickness='1' CornerRadius='10' Padding='16,14'>
+    <StackPanel>
+      <DockPanel>
+        <Button x:Name='Hotkey' DockPanel.Dock='Right' MinWidth='170' TabIndex='0' VerticalAlignment='Center'/>
+        <StackPanel VerticalAlignment='Center' Margin='0,0,14,0'>
+          <TextBlock FontSize='14' FontWeight='SemiBold'>Global shortcut</TextBlock>
+          <TextBlock Foreground='{StaticResource Soft}' FontSize='12' Margin='0,2,0,0'>Click to record a new key combo</TextBlock>
+        </StackPanel>
+      </DockPanel>
+      <TextBlock x:Name='Error' Foreground='{StaticResource Accent}' FontSize='12' TextWrapping='Wrap' Margin='0,8,0,0' Visibility='Collapsed' AutomationProperties.LiveSetting='Assertive'/>
+    </StackPanel>
+  </Border>
+
+  <Border Background='#121212' BorderBrush='#242424' BorderThickness='1' CornerRadius='10' Padding='16,14' Margin='0,12,0,0'>
+    <StackPanel>
+      <DockPanel>
+        <TextBlock x:Name='FolderCount' DockPanel.Dock='Right' Foreground='{StaticResource Muted}' FontSize='12' VerticalAlignment='Center'/>
+        <TextBlock FontSize='14' FontWeight='SemiBold'>Folders to look in</TextBlock>
+      </DockPanel>
+      <TextBlock Foreground='{StaticResource Soft}' FontSize='12' Margin='0,2,0,10'>Add, remove, or drag folders straight into the list.</TextBlock>
+      <Border x:Name='FolderDropZone' Background='#0C0C0C' BorderBrush='#262626' BorderThickness='1' CornerRadius='8' Padding='4' AllowDrop='True'>
+        <ListBox x:Name='Folders' Height='172' ScrollViewer.HorizontalScrollBarVisibility='Disabled' AutomationProperties.Name='Folders to look in'>
+          <ListBox.ItemTemplate><DataTemplate>
+            <DockPanel Background='Transparent' ToolTip='{Binding FullPath}'>
+              <Path DockPanel.Dock='Left' Data='M 0.5,2.5 L 4.5,2.5 L 6,4 L 12.5,4 L 12.5,11 L 0.5,11 Z' StrokeThickness='1.3' StrokeLineJoin='Round' Width='14' Height='13' VerticalAlignment='Center' Margin='2,0,10,0'>
+                <Path.Style>
+                  <Style TargetType='Path'>
+                    <Setter Property='Stroke' Value='#FF5C1A'/>
+                    <Style.Triggers>
+                      <DataTrigger Binding='{Binding Missing}' Value='True'><Setter Property='Stroke' Value='#666666'/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Path.Style>
+              </Path>
+              <Border DockPanel.Dock='Right' Background='#231209' BorderBrush='#FF5C1A' BorderThickness='1' CornerRadius='4' Padding='6,1' VerticalAlignment='Center' Margin='8,0,0,0'>
+                <Border.Style>
+                  <Style TargetType='Border'>
+                    <Setter Property='Visibility' Value='Collapsed'/>
+                    <Style.Triggers>
+                      <DataTrigger Binding='{Binding Missing}' Value='True'><Setter Property='Visibility' Value='Visible'/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Border.Style>
+                <TextBlock Text='Missing' FontSize='10.5' Foreground='#FF5C1A' FontWeight='SemiBold'/>
+              </Border>
+              <StackPanel VerticalAlignment='Center'>
+                <TextBlock Text='{Binding Name}' FontSize='13' FontWeight='Medium' Foreground='#F5F5F5' TextTrimming='CharacterEllipsis'/>
+                <TextBlock Text='{Binding FullPath}' FontSize='11' Foreground='#767676' TextTrimming='CharacterEllipsis' Margin='0,1,0,0'/>
+              </StackPanel>
+            </DockPanel>
+          </DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+      <DockPanel Margin='0,10,0,0'>
+        <Button x:Name='ResetFolders' DockPanel.Dock='Right' Style='{StaticResource GhostButton}'>Reset defaults</Button>
+        <StackPanel Orientation='Horizontal'>
+          <Button x:Name='Add' Margin='0,0,8,0'>Add folder</Button>
+          <Button x:Name='Remove'>Remove</Button>
+        </StackPanel>
+      </DockPanel>
+    </StackPanel>
+  </Border>
+
+  <Border Background='#121212' BorderBrush='#242424' BorderThickness='1' CornerRadius='10' Padding='16,13' Margin='0,12,0,0'>
+    <DockPanel>
+      <CheckBox x:Name='Startup' DockPanel.Dock='Right' VerticalAlignment='Center' AutomationProperties.Name='Start with Windows'/>
+      <StackPanel VerticalAlignment='Center' Margin='0,0,14,0'>
+        <TextBlock FontSize='14' FontWeight='SemiBold'>Start with Windows</TextBlock>
+        <TextBlock Foreground='{StaticResource Soft}' FontSize='12' Margin='0,2,0,0'>Launch quietly in the system tray when you sign in</TextBlock>
+      </StackPanel>
+    </DockPanel>
+  </Border>
+
+  <TextBlock Foreground='{StaticResource Muted}' FontSize='11.5' TextWrapping='Wrap' Margin='2,14,2,0'>Close this window anytime &#x2014; the app stays by the clock. Right-click its icon to open the list or quit.</TextBlock>
 </StackPanel>";
     }
 }

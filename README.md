@@ -23,17 +23,19 @@ Windows may say "Windows protected your PC" because the exe is not code-signed. 
 | Ctrl + Alt + F | Open or close the list |
 | 1 to 5 | Pick that file |
 | Up, Down, Enter | Pick with the arrows |
-| Type letters | Filter your 50 newest files (Backspace edits, Esc clears) |
+| Left, Right, PageUp, PageDown, Wheel | Browse more pages (up to 80 newest files) |
+| Type letters | Filter your 80 newest files (Backspace edits, Esc clears) |
 | Ctrl + C | Copy the selected file and path |
+| Ctrl + Shift + C | Copy the selected file path only |
 | Ctrl + E | Reveal the selected file in Explorer |
-| Click | Pick with the mouse |
+| Click | Pick with the mouse (or click Copy / Reveal on the selected row) |
 | Esc | Clear filter or close the list |
 
 ## Where files come from
 
 Downloads, Desktop, Documents, Pictures and Videos, including subfolders. Click the icon by the clock to:
 
-- add or remove folders
+- add, remove, drag-and-drop, or reset folders
 - change the shortcut
 - start it with Windows
 

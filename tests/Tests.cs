@@ -114,11 +114,29 @@ namespace FilePickerTeleport
             Check(RecentFiles.MatchesQuery(@"C:\Users\Demo\Exports\final-cut.png", "png"), "query extension matches");
             Check(RecentFiles.MatchesQuery(@"C:\Users\Demo\Exports\final-cut.png", "exports FINAL"), "query folder and name tokens match");
             Check(!RecentFiles.MatchesQuery(@"C:\Users\Demo\Exports\final-cut.png", "exports pdf"), "query missing token rejected");
+            Check(RecentFiles.MatchesQuery(@"C:\Users\Demo\Downloads\ClientA\Exports\logo.png", @"C:\Users\Demo\Downloads", "clienta logo"), "query matches nested relative folder");
+            Check(!RecentFiles.MatchesQuery(@"C:\Users\Demo\Downloads\ClientA\Exports\logo.png", @"C:\Users\Demo\Downloads", "users"), "query ignores user profile prefix outside root");
+            Check(RecentFiles.RelativeFolder(@"C:\Users\Demo\Downloads\logo.png", @"C:\Users\Demo\Downloads") == "Downloads", "relative folder at root");
+            Check(RecentFiles.RelativeFolder(@"C:\Users\Demo\Downloads\Exports\logo.png", @"C:\Users\Demo\Downloads") == "Downloads \u203A Exports", "relative folder one level deep");
+            Check(RecentFiles.RelativeFolder(@"C:\Users\Demo\Downloads\ClientA\Exports\logo.png", @"C:\Users\Demo\Downloads") == "ClientA \u203A Exports", "relative folder nested parent and leaf");
             using (var cts = new CancellationTokenSource())
             {
                 cts.Cancel();
                 Check(RecentFiles.Find(roots, 5, TimeSpan.FromSeconds(2), cts.Token).Count == 0, "cancelled scan returns empty");
             }
+
+            // Parallel multi-root scan: merges, orders, and deduplicates across sibling roots.
+            string rootA = Path.Combine(root, "multiA");
+            string rootB = Path.Combine(root, "multiB");
+            string a1 = Make(rootA, "a1.txt");
+            string b1 = Make(rootB, "b1.txt");
+            string a2 = Make(rootA, @"sub\a2.txt");
+            File.SetCreationTimeUtc(a1, baseline.AddHours(-3)); File.SetLastWriteTimeUtc(a1, baseline.AddHours(-3));
+            File.SetCreationTimeUtc(b1, baseline.AddHours(-1)); File.SetLastWriteTimeUtc(b1, baseline.AddHours(-1));
+            File.SetCreationTimeUtc(a2, baseline.AddHours(-2)); File.SetLastWriteTimeUtc(a2, baseline.AddHours(-2));
+            List<RecentFile> multi = RecentFiles.Find(new[] { rootA, rootB }, 2, TimeSpan.FromSeconds(2));
+            Check(multi.Count == 2 && multi[0].Path == b1 && multi[1].Path == a2, "parallel multi-root top-2 order");
+            Check(multi[0].Root == rootB && multi[1].Root == rootA, "parallel multi-root records root");
 
             // Clock skew: a stamp a few minutes ahead clamps to now; a far-future or empty one is dropped.
             long now = DateTime.UtcNow.ToFileTimeUtc();
@@ -216,6 +234,8 @@ namespace FilePickerTeleport
                         while (!FileDialogFiller.IsFileDialog(window) && timer.ElapsedMilliseconds < 4000) Thread.Sleep(50);
                     }
                     Check(FileDialogFiller.IsFileDialog(window) == positive, kind + " detection");
+                    DialogKind expectedKind = !positive ? DialogKind.None : kind == "folder" ? DialogKind.Folder : DialogKind.File;
+                    Check(FileDialogFiller.Detect(window) == expectedKind, kind + " kind detection");
                     SetForegroundWindow(window);
                     Check(FileDialogFiller.Fill(window, path) == positive, kind + " fill");
                     if (positive)

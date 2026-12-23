@@ -5,6 +5,8 @@ using System.Text;
 
 namespace FilePickerTeleport
 {
+    internal enum DialogKind { None, File, Folder }
+
     internal static class FileDialogFiller
     {
         internal delegate bool WindowCallback(IntPtr hwnd, IntPtr param);
@@ -93,10 +95,16 @@ namespace FilePickerTeleport
             return shell && !ambiguous ? edit : IntPtr.Zero;
         }
 
-        public static bool IsFileDialog(IntPtr hwnd)
+        public static DialogKind Detect(IntPtr hwnd)
         {
             bool folder;
-            return FindEdit(hwnd, out folder) != IntPtr.Zero;
+            if (FindEdit(hwnd, out folder) == IntPtr.Zero) return DialogKind.None;
+            return folder ? DialogKind.Folder : DialogKind.File;
+        }
+
+        public static bool IsFileDialog(IntPtr hwnd)
+        {
+            return Detect(hwnd) != DialogKind.None;
         }
 
         // Windows restores a dialog's old focus when it is activated, so call this after activating it.

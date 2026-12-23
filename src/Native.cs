@@ -25,6 +25,42 @@ namespace FilePickerTeleport
             [PreserveSig] int GetImage(Size size, int flags, out IntPtr bitmap);
         }
 
+        [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
+        private class FileOpenDialogCom { }
+
+        [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItem
+        {
+            void BindToHandler();
+            void GetParent();
+            [PreserveSig] int GetDisplayName(uint sigdnName, out IntPtr ppszName);
+            void GetAttributes();
+            void Compare();
+        }
+
+        [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IFileDialog
+        {
+            [PreserveSig] int Show(IntPtr parent);
+            void SetFileTypes();
+            void SetFileTypeIndex();
+            void GetFileTypeIndex();
+            void Advise();
+            void Unadvise();
+            [PreserveSig] int SetOptions(uint fos);
+            [PreserveSig] int GetOptions(out uint fos);
+            void SetDefaultFolder();
+            void SetFolder();
+            void GetFolder();
+            void GetCurrentSelection();
+            void SetFileName();
+            void GetFileName();
+            [PreserveSig] int SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+            void SetOkButtonLabel();
+            void SetFileNameLabel();
+            [PreserveSig] int GetResult(out IShellItem item);
+        }
+
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
@@ -105,6 +141,42 @@ namespace FilePickerTeleport
             {
                 if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
                 Marshal.ReleaseComObject(item);
+            }
+        }
+
+        // Modern Windows folder picker (Explorer style with address bar and Quick Access).
+        // Returns true if the dialog ran cleanly (path is null when cancelled); false to fall back.
+        public static bool TryPickFolder(IntPtr owner, string title, out string path)
+        {
+            path = null;
+            IFileDialog dialog = null;
+            IShellItem item = null;
+            IntPtr namePtr = IntPtr.Zero;
+            try
+            {
+                dialog = (IFileDialog)new FileOpenDialogCom();
+                uint options;
+                if (dialog.GetOptions(out options) != 0) return false;
+                const uint pickFolders = 0x20u, forceFileSystem = 0x40u, pathMustExist = 0x800u;
+                if (dialog.SetOptions(options | pickFolders | forceFileSystem | pathMustExist) != 0) return false;
+                if (!string.IsNullOrEmpty(title)) dialog.SetTitle(title);
+                int hr = dialog.Show(owner);
+                const int errorCancelled = unchecked((int)0x800704C7);
+                if (hr == errorCancelled) return true;
+                if (hr != 0) return false;
+                if (dialog.GetResult(out item) != 0 || item == null) return true;
+                const uint sigdnFileSysPath = 0x80058000u;
+                if (item.GetDisplayName(sigdnFileSysPath, out namePtr) == 0 && namePtr != IntPtr.Zero)
+                    path = Marshal.PtrToStringUni(namePtr);
+                return true;
+            }
+            catch (COMException) { return false; }
+            catch (InvalidCastException) { return false; }
+            finally
+            {
+                if (namePtr != IntPtr.Zero) Marshal.FreeCoTaskMem(namePtr);
+                if (item != null) Marshal.ReleaseComObject(item);
+                if (dialog != null) Marshal.ReleaseComObject(dialog);
             }
         }
     }

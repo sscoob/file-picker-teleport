@@ -90,7 +90,7 @@ namespace FilePickerTeleport
             catch (UnauthorizedAccessException) { }
         }
 
-        private static List<string> DefaultFolders()
+        internal static List<string> DefaultFolders()
         {
             var result = new List<string>();
             foreach (string id in new[] {

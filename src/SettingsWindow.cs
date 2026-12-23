@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -14,6 +15,13 @@ using Forms = System.Windows.Forms;
 
 namespace FilePickerTeleport
 {
+    internal sealed class FolderRow
+    {
+        public string FullPath { get; set; }
+        public string Name { get; set; }
+        public bool Missing { get; set; }
+    }
+
     internal sealed class SettingsWindow : Window
     {
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "FilePickerTeleport";
@@ -21,8 +29,11 @@ namespace FilePickerTeleport
 
         private readonly App app;
         private readonly Button hotkey, remove;
-        private readonly TextBlock error;
+        private readonly TextBlock error, folderCount;
+        private readonly Border dropZone;
         private readonly ListBox folders;
+        private readonly Brush normalDropBorder = new SolidColorBrush(Color.FromRgb(0x26, 0x26, 0x26));
+        private readonly Brush activeDropBorder = new SolidColorBrush(Color.FromRgb(0xFF, 0x5C, 0x1A));
         private bool recording, swallowAltUp;
 
         private sealed class Win32Owner : Forms.IWin32Window
@@ -36,7 +47,7 @@ namespace FilePickerTeleport
         {
             this.app = app;
             Title = "File Picker Teleport";
-            Width = 480;
+            Width = 520;
             SizeToContent = SizeToContent.Height;
             MaxHeight = SystemParameters.WorkArea.Height;
             ResizeMode = ResizeMode.CanMinimize;
@@ -49,6 +60,8 @@ namespace FilePickerTeleport
             hotkey = (Button)root.FindName("Hotkey");
             remove = (Button)root.FindName("Remove");
             error = (TextBlock)root.FindName("Error");
+            folderCount = (TextBlock)root.FindName("FolderCount");
+            dropZone = (Border)root.FindName("FolderDropZone");
             folders = (ListBox)root.FindName("Folders");
             var startup = (CheckBox)root.FindName("Startup");
             Version ver = Assembly.GetExecutingAssembly().GetName().Version;
@@ -61,23 +74,38 @@ namespace FilePickerTeleport
             PreviewKeyDown += OnKey;
             PreviewKeyUp += OnKeyUp;
             ((Button)root.FindName("Add")).Click += delegate { AddFolder(); };
+            ((Button)root.FindName("ResetFolders")).Click += delegate { ResetFolders(); };
             remove.Click += delegate { RemoveFolder(); };
             folders.SelectionChanged += delegate { remove.IsEnabled = folders.SelectedItem != null; };
+            folders.KeyDown += delegate(object o, KeyEventArgs e)
+            {
+                if (e.Key == Key.Delete && folders.SelectedItem != null) { RemoveFolder(); e.Handled = true; }
+            };
+            dropZone.DragEnter += OnFolderDragOver;
+            dropZone.DragOver += OnFolderDragOver;
+            dropZone.DragLeave += delegate { dropZone.BorderBrush = normalDropBorder; };
+            dropZone.Drop += OnFolderDrop;
 
             ShowStartup(startup);
             startup.Click += delegate
             {
                 try { SetStartup(startup.IsChecked == true); }
-                catch (UnauthorizedAccessException ex) { error.Text = ex.Message; }
-                catch (IOException ex) { error.Text = ex.Message; }
-                catch (SecurityException ex) { error.Text = ex.Message; }
+                catch (UnauthorizedAccessException ex) { SetError(ex.Message); }
+                catch (IOException ex) { SetError(ex.Message); }
+                catch (SecurityException ex) { SetError(ex.Message); }
                 ShowStartup(startup);
             };
 
             ShowHotkey();
             ShowFolders();
-            if (!app.HotkeyWorks) error.Text = Taken;
-            else if (app.StartupError != null) error.Text = "Could not save: " + app.StartupError;
+            if (!app.HotkeyWorks) SetError(Taken);
+            else if (app.StartupError != null) SetError("Could not save: " + app.StartupError);
+        }
+
+        private void SetError(string message)
+        {
+            error.Text = message ?? "";
+            error.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void ShowHotkey()
@@ -87,29 +115,46 @@ namespace FilePickerTeleport
 
         private void ShowFolders()
         {
-            folders.ItemsSource = app.Settings.Folders.ToList();
+            var items = new List<FolderRow>(app.Settings.Folders.Count);
+            for (int i = 0; i < app.Settings.Folders.Count; i++)
+            {
+                string p = app.Settings.Folders[i];
+                string leaf = "";
+                bool exists = false;
+                try
+                {
+                    string norm = NormalizeFolder(p);
+                    leaf = Path.GetFileName(norm);
+                    if (string.IsNullOrEmpty(leaf)) leaf = norm;
+                    exists = Directory.Exists(RecentFiles.ExtendedPath(norm));
+                }
+                catch (Exception) { leaf = p; }
+                items.Add(new FolderRow { FullPath = p, Name = leaf, Missing = !exists });
+            }
+            folders.ItemsSource = items;
+            folderCount.Text = items.Count == 0 ? "No folders" : items.Count == 1 ? "1 folder" : items.Count + " folders";
             remove.IsEnabled = false;
         }
 
         private void SaveSettings()
         {
             string problem = app.Settings.Save();
-            error.Text = problem == null ? "" : "Could not save: " + problem;
+            SetError(problem == null ? "" : "Could not save: " + problem);
         }
 
         private void StartRecording()
         {
             recording = true;
             app.ReleaseHotkey(); // so the current shortcut can be pressed here
-            hotkey.Content = "Press the new shortcut…";
-            error.Text = "Use Ctrl, Alt or Win with another key. Esc cancels.";
+            hotkey.Content = "Press shortcut\u2026";
+            SetError("Use Ctrl, Alt or Win with another key. Esc cancels.");
         }
 
         private void StopRecording()
         {
             if (!recording) return;
             recording = false;
-            error.Text = app.ApplyHotkey() ? "" : Taken;
+            SetError(app.ApplyHotkey() ? "" : Taken);
             ShowHotkey();
         }
 
@@ -135,7 +180,7 @@ namespace FilePickerTeleport
                 app.Settings.Modifiers = oldMods;
                 app.Settings.Key = oldKey;
                 app.ApplyHotkey();
-                error.Text = App.Describe(mods, key) + " is already used by another app. Try a different one.";
+                SetError(App.Describe(mods, key) + " is already used by another app. Try a different one.");
             }
             ShowHotkey();
         }
@@ -151,29 +196,85 @@ namespace FilePickerTeleport
 
         private static string NormalizeFolder(string path)
         {
-            string full = Path.GetFullPath(path);
-            string root = Path.GetPathRoot(full);
-            return full.Length > root.Length ? full.TrimEnd('\\') : full;
+            try
+            {
+                string full = Path.GetFullPath(path);
+                string root = Path.GetPathRoot(full);
+                return full.Length > root.Length ? full.TrimEnd('\\') : full;
+            }
+            catch (Exception) { return path == null ? "" : path.Trim(); }
+        }
+
+        private bool TryAddFolderPath(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            string chosen = NormalizeFolder(raw);
+            if (chosen.Length == 0) return false;
+            if (app.Settings.Folders.Any(f => string.Equals(NormalizeFolder(f), chosen, StringComparison.OrdinalIgnoreCase)))
+                return false;
+            app.Settings.Folders.Add(chosen);
+            return true;
         }
 
         private void AddFolder()
         {
-            using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a folder to look in" })
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            string chosen;
+            if (!Native.TryPickFolder(hwnd, "Choose a folder to look in", out chosen))
             {
-                if (dialog.ShowDialog(new Win32Owner(new WindowInteropHelper(this).Handle)) != Forms.DialogResult.OK) return;
-                string chosen = NormalizeFolder(dialog.SelectedPath);
-                if (app.Settings.Folders.Any(f => string.Equals(NormalizeFolder(f), chosen, StringComparison.OrdinalIgnoreCase))) return;
-                app.Settings.Folders.Add(chosen);
+                using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a folder to look in" })
+                {
+                    if (dialog.ShowDialog(new Win32Owner(hwnd)) != Forms.DialogResult.OK) return;
+                    chosen = dialog.SelectedPath;
+                }
             }
+            if (string.IsNullOrEmpty(chosen) || !TryAddFolderPath(chosen)) return;
+            SaveSettings();
+            ShowFolders();
+        }
+
+        private void OnFolderDragOver(object sender, DragEventArgs e)
+        {
+            bool hasDir = false;
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (paths != null) hasDir = paths.Any(p => Directory.Exists(RecentFiles.ExtendedPath(p)));
+            }
+            e.Effects = hasDir ? DragDropEffects.Copy : DragDropEffects.None;
+            dropZone.BorderBrush = hasDir ? activeDropBorder : normalDropBorder;
+            e.Handled = true;
+        }
+
+        private void OnFolderDrop(object sender, DragEventArgs e)
+        {
+            dropZone.BorderBrush = normalDropBorder;
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (paths == null) return;
+            bool added = false;
+            for (int i = 0; i < paths.Length; i++)
+            {
+                if (Directory.Exists(RecentFiles.ExtendedPath(paths[i])) && TryAddFolderPath(paths[i]))
+                    added = true;
+            }
+            if (!added) return;
             SaveSettings();
             ShowFolders();
         }
 
         private void RemoveFolder()
         {
-            var selected = folders.SelectedItem as string;
+            var selected = folders.SelectedItem as FolderRow;
             if (selected == null) return;
-            app.Settings.Folders.Remove(selected);
+            app.Settings.Folders.Remove(selected.FullPath);
+            SaveSettings();
+            ShowFolders();
+        }
+
+        private void ResetFolders()
+        {
+            app.Settings.Folders = Settings.DefaultFolders();
             SaveSettings();
             ShowFolders();
         }
