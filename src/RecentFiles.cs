@@ -10,12 +10,15 @@ using System.Threading.Tasks;
 
 namespace FilePickerTeleport
 {
+    internal enum FileCategory { All, Images, Videos, Docs }
+
     internal sealed class RecentFile
     {
         public string Path;
         public string Root;
         public DateTime WhenUtc;
         public long Size;
+        public bool Pinned;
         internal long WhenTicks;
     }
 
@@ -51,6 +54,46 @@ namespace FilePickerTeleport
         { ".crdownload", ".part", ".partial", ".download", ".tmp", ".opdownload", ".lnk", ".url" };
         private static readonly HashSet<string> SkipDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         { "node_modules", "$RECYCLE.BIN", "__pycache__", "System Volume Information" };
+        private static readonly HashSet<string> ImageExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg", ".ico", ".tif", ".tiff", ".heic", ".heif", ".avif", ".psd", ".raw" };
+        private static readonly HashSet<string> VideoExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { ".mp4", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".m4v", ".flv", ".mpeg", ".mpg", ".3gp" };
+        private static readonly HashSet<string> DocExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".csv", ".rtf", ".odt", ".ods", ".odp", ".json", ".xml" };
+
+        internal static bool MatchesCategory(string path, FileCategory category)
+        {
+            if (category == FileCategory.All) return true;
+            if (string.IsNullOrEmpty(path)) return false;
+            string ext = Path.GetExtension(path);
+            if (string.IsNullOrEmpty(ext)) return false;
+            if (category == FileCategory.Images) return ImageExts.Contains(ext);
+            if (category == FileCategory.Videos) return VideoExts.Contains(ext);
+            if (category == FileCategory.Docs) return DocExts.Contains(ext);
+            return true;
+        }
+
+        // Fast single-file metadata lookup (works for paths past 260 chars via ExtendedPath).
+        internal static RecentFile InspectFile(string path, bool pinned)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            Entry e;
+            IntPtr handle = FindFirstFile(ExtendedPath(path), out e);
+            if (handle == new IntPtr(-1)) return null;
+            FindClose(handle);
+            if ((e.Attributes & FileAttributes.Directory) != 0) return null;
+            long now = DateTime.UtcNow.ToFileTimeUtc();
+            long created = StampTicks(e.Created, now), written = StampTicks(e.Written, now);
+            long stamp = created > written ? created : written;
+            return new RecentFile
+            {
+                Path = path,
+                Pinned = pinned,
+                WhenTicks = stamp,
+                WhenUtc = stamp > 0 ? DateTime.FromFileTimeUtc(stamp) : DateTime.MinValue,
+                Size = ((long)e.SizeHigh << 32) | e.SizeLow
+            };
+        }
 
         // The extended-length form. File.Exists and friends fail on plain paths past 260
         // characters; a \\?\ path works without longPathAware in the manifest.

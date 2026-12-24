@@ -100,6 +100,29 @@ namespace FilePickerTeleport
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key='CategoryChip' TargetType='Button'>
+    <Setter Property='Focusable' Value='False'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+    <Setter Property='FontFamily' Value='Segoe UI'/>
+    <Setter Property='FontSize' Value='11.5'/>
+    <Setter Property='FontWeight' Value='Medium'/>
+    <Setter Property='Foreground' Value='#8E8E8E'/>
+    <Setter Property='Margin' Value='0,0,6,0'/>
+    <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+      <Border x:Name='B' Background='#141414' BorderBrush='#252525' BorderThickness='1' CornerRadius='6' Padding='9,3'>
+        <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#1E1E1E'/><Setter TargetName='B' Property='BorderBrush' Value='#383838'/><Setter Property='Foreground' Value='#E0E0E0'/></Trigger>
+        <Trigger Property='Tag' Value='Active'>
+          <Setter TargetName='B' Property='Background' Value='#26130A'/>
+          <Setter TargetName='B' Property='BorderBrush' Value='#FF5C1A'/>
+          <Setter Property='Foreground' Value='White'/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style x:Key='Keycap' TargetType='Border'>
     <Setter Property='Background' Value='#181818'/>
     <Setter Property='BorderBrush' Value='#2E2E2E'/>
@@ -233,6 +256,14 @@ namespace FilePickerTeleport
       <TextBlock x:Name='Title' FontSize='15' FontWeight='SemiBold' Foreground='#F5F5F5' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
     </DockPanel>
   </Border>
+  <Border DockPanel.Dock='Top' Background='#0D0D0D' BorderBrush='#1A1A1A' BorderThickness='0,0,0,1' Padding='16,7,14,7'>
+    <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
+      <Button x:Name='CatAll' Style='{StaticResource CategoryChip}' Tag='Active'>All</Button>
+      <Button x:Name='CatImages' Style='{StaticResource CategoryChip}'>Images</Button>
+      <Button x:Name='CatVideos' Style='{StaticResource CategoryChip}'>Videos</Button>
+      <Button x:Name='CatDocs' Style='{StaticResource CategoryChip}'>Docs</Button>
+    </StackPanel>
+  </Border>
   <Border DockPanel.Dock='Bottom' Background='#0E0E0E' BorderBrush='#1D1D1D' BorderThickness='0,1,0,0' CornerRadius='0,0,13,13' Padding='14,9'>
     <DockPanel>
       <StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Center'>
@@ -241,16 +272,33 @@ namespace FilePickerTeleport
       </StackPanel>
       <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
         <Border Style='{StaticResource Keycap}'><TextBlock Text='1&#x2013;5' FontSize='10.5' Foreground='#C8C8C8'/></Border>
-        <TextBlock x:Name='FooterAction' Text='fill' FontSize='11' Foreground='#787878' Margin='5,0,12,0' VerticalAlignment='Center'/>
+        <TextBlock x:Name='FooterAction' Text='fill' FontSize='11' Foreground='#787878' Margin='5,0,10,0' VerticalAlignment='Center'/>
         <Border Style='{StaticResource Keycap}'><TextBlock Text='Type' FontSize='10.5' Foreground='#C8C8C8'/></Border>
-        <TextBlock Text='filter' FontSize='11' Foreground='#787878' Margin='5,0,12,0' VerticalAlignment='Center'/>
+        <TextBlock Text='filter' FontSize='11' Foreground='#787878' Margin='5,0,10,0' VerticalAlignment='Center'/>
+        <Border Style='{StaticResource Keycap}'><TextBlock Text='Space' FontSize='10.5' Foreground='#C8C8C8'/></Border>
+        <TextBlock Text='preview' FontSize='11' Foreground='#787878' Margin='5,0,10,0' VerticalAlignment='Center'/>
         <StackPanel x:Name='FooterCopyHint' Orientation='Horizontal' VerticalAlignment='Center'>
           <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+C' FontSize='10.5' Foreground='#C8C8C8'/></Border>
-          <TextBlock Text='copy' FontSize='11' Foreground='#787878' Margin='5,0,12,0' VerticalAlignment='Center'/>
+          <TextBlock Text='copy' FontSize='11' Foreground='#787878' Margin='5,0,10,0' VerticalAlignment='Center'/>
         </StackPanel>
         <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+E' FontSize='10.5' Foreground='#C8C8C8'/></Border>
         <TextBlock Text='reveal' FontSize='11' Foreground='#787878' Margin='5,0,0,0' VerticalAlignment='Center'/>
       </StackPanel>
+    </DockPanel>
+  </Border>
+  <Border x:Name='PreviewPane' DockPanel.Dock='Bottom' Visibility='Collapsed' Background='#121212' BorderBrush='#282828' BorderThickness='1' CornerRadius='10' Margin='10,2,10,8' Padding='12'>
+    <DockPanel>
+      <Border DockPanel.Dock='Left' Width='144' Height='104' CornerRadius='7' Background='#0B0B0B' BorderBrush='#242424' BorderThickness='1' Margin='0,0,14,0' ClipToBounds='True'>
+        <Image x:Name='PreviewImage' Stretch='Uniform' Margin='3' RenderOptions.BitmapScalingMode='HighQuality'/>
+      </Border>
+      <DockPanel VerticalAlignment='Center'>
+        <TextBlock DockPanel.Dock='Bottom' Text='Space or Esc to close preview' FontSize='10.5' Foreground='#6E6E6E' Margin='0,6,0,0'/>
+        <StackPanel VerticalAlignment='Center'>
+          <TextBlock x:Name='PreviewName' FontSize='13.5' FontWeight='SemiBold' Foreground='#F5F5F5' TextTrimming='CharacterEllipsis'/>
+          <TextBlock x:Name='PreviewMeta' FontSize='11.5' Foreground='#FF5C1A' Margin='0,3,0,0' TextTrimming='CharacterEllipsis'/>
+          <TextBlock x:Name='PreviewPath' FontSize='11' Foreground='#8A8A8A' TextWrapping='Wrap' MaxHeight='44' TextTrimming='CharacterEllipsis' Margin='0,4,0,0'/>
+        </StackPanel>
+      </DockPanel>
     </DockPanel>
   </Border>
   <Grid Height='312' Margin='8,6'>
@@ -316,7 +364,23 @@ namespace FilePickerTeleport
                   </Style.Triggers>
                 </Style>
               </StackPanel.Style>
-              <Button Tag='Copy' Style='{StaticResource IconAction}' ToolTip='Copy file &amp; path (Ctrl+C)'>
+              <Button Tag='Pin' Style='{StaticResource IconAction}' ToolTip='Pin / unpin (Ctrl+P)'>
+                <Path Data='M 4,1 L 8,1 L 7.5,5 L 10,7 L 10,8 L 6.5,8 L 6.5,11.5 L 5.5,11.5 L 5.5,8 L 2,8 L 2,7 L 4.5,5 Z' StrokeThickness='1.1' StrokeLineJoin='Round' Stretch='Uniform' Width='11' Height='11'>
+                  <Path.Style>
+                    <Style TargetType='Path'>
+                      <Setter Property='Stroke' Value='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}'/>
+                      <Setter Property='Fill' Value='Transparent'/>
+                      <Style.Triggers>
+                        <DataTrigger Binding='{Binding Pinned}' Value='True'>
+                          <Setter Property='Stroke' Value='#FF5C1A'/>
+                          <Setter Property='Fill' Value='#FF5C1A'/>
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Path.Style>
+                </Path>
+              </Button>
+              <Button Tag='Copy' Style='{StaticResource IconAction}' Margin='4,0,0,0' ToolTip='Copy file &amp; path (Ctrl+C)'>
                 <Path Data='M 3,3 L 9,3 L 9,10 L 3,10 Z M 0.5,7 L 0.5,0.5 L 6.5,0.5' Stroke='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}' StrokeThickness='1.2' StrokeLineJoin='Round' Stretch='Uniform' Width='12' Height='12'/>
               </Button>
               <Button Tag='Reveal' Style='{StaticResource IconAction}' Margin='4,0,0,0' ToolTip='Reveal in Explorer (Ctrl+E)'>
@@ -325,8 +389,20 @@ namespace FilePickerTeleport
             </StackPanel>
           </StackPanel>
           <StackPanel VerticalAlignment='Center'>
-            <TextBlock Foreground='#F5F5F5' FontFamily='Segoe UI' FontSize='13.5' FontWeight='Medium' TextTrimming='CharacterEllipsis'
-                       local:TextHighlight.Text='{Binding Name}' local:TextHighlight.Query='{Binding Query}'/>
+            <DockPanel>
+              <Border DockPanel.Dock='Left' Width='6' Height='6' CornerRadius='3' Background='#FF5C1A' VerticalAlignment='Center' Margin='0,1,6,0'>
+                <Border.Style>
+                  <Style TargetType='Border'>
+                    <Setter Property='Visibility' Value='Collapsed'/>
+                    <Style.Triggers>
+                      <DataTrigger Binding='{Binding Pinned}' Value='True'><Setter Property='Visibility' Value='Visible'/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Border.Style>
+              </Border>
+              <TextBlock Foreground='#F5F5F5' FontFamily='Segoe UI' FontSize='13.5' FontWeight='Medium' TextTrimming='CharacterEllipsis'
+                         local:TextHighlight.Text='{Binding Name}' local:TextHighlight.Query='{Binding Query}'/>
+            </DockPanel>
             <TextBlock Text='{Binding Detail}' FontFamily='Segoe UI' FontSize='11.5' Foreground='{StaticResource Soft}' TextTrimming='CharacterEllipsis' Margin='0,2,0,0'/>
           </StackPanel>
         </DockPanel>

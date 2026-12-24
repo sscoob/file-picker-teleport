@@ -25,11 +25,14 @@ Windows may say "Windows protected your PC" because the exe is not code-signed. 
 | Up, Down, Enter | Pick with the arrows |
 | Left, Right, PageUp, PageDown, Wheel | Browse more pages (up to 80 newest files) |
 | Type letters | Filter your 80 newest files (Backspace edits, Esc clears) |
+| All / Images / Videos / Docs | Filter by file type |
+| Space | Toggle Quick Preview for the selected file |
+| Ctrl + P | Pin or unpin the selected file to the top |
 | Ctrl + C | Copy the selected file and path |
 | Ctrl + Shift + C | Copy the selected file path only |
 | Ctrl + E | Reveal the selected file in Explorer |
-| Click | Pick with the mouse (or click Copy / Reveal on the selected row) |
-| Esc | Clear filter or close the list |
+| Click | Pick with the mouse (or click Pin / Copy / Reveal on the selected row) |
+| Esc | Close preview, clear filter, reset type, or close the list |
 
 ## Where files come from
 

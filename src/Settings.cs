@@ -15,6 +15,7 @@ namespace FilePickerTeleport
         [ScriptIgnore] public ModifierKeys Modifiers { get { return (ModifierKeys)ModifierBits; } set { ModifierBits = (int)value; } }
         [ScriptIgnore] public Key Key { get { return (Key)KeyNumber; } set { KeyNumber = (int)value; } }
         public List<string> Folders { get; set; }
+        public List<string> Pinned { get; set; }
 
         // A settings.json beside the exe makes the app portable.
         private static string FilePath
@@ -58,6 +59,8 @@ namespace FilePickerTeleport
             }
             if (s.Folders == null) s.Folders = DefaultFolders();
             else s.Folders.RemoveAll(string.IsNullOrWhiteSpace);
+            if (s.Pinned == null) s.Pinned = new List<string>();
+            else s.Pinned.RemoveAll(string.IsNullOrWhiteSpace);
             return s;
         }
 

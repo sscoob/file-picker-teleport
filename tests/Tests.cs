@@ -138,6 +138,19 @@ namespace FilePickerTeleport
             Check(multi.Count == 2 && multi[0].Path == b1 && multi[1].Path == a2, "parallel multi-root top-2 order");
             Check(multi[0].Root == rootB && multi[1].Root == rootA, "parallel multi-root records root");
 
+            // Category classification and single-file inspection (used for pinned files).
+            Check(RecentFiles.MatchesCategory("photo.PNG", FileCategory.Images), "category images matches png");
+            Check(!RecentFiles.MatchesCategory("photo.PNG", FileCategory.Videos), "category videos rejects png");
+            Check(RecentFiles.MatchesCategory("clip.mp4", FileCategory.Videos), "category videos matches mp4");
+            Check(RecentFiles.MatchesCategory("report.pdf", FileCategory.Docs), "category docs matches pdf");
+            Check(RecentFiles.MatchesCategory("archive.zip", FileCategory.All), "category all matches anything");
+            RecentFile inspected = RecentFiles.InspectFile(a1, true);
+            Check(inspected != null && inspected.Pinned && inspected.Path == a1 && inspected.Size == 7, "inspect existing pinned file");
+            Check(RecentFiles.InspectFile(Path.Combine(root, "does-not-exist.txt"), true) == null, "inspect missing file returns null");
+            Check(RecentFiles.InspectFile(rootA, true) == null, "inspect directory returns null");
+            RecentFile longInspected = RecentFiles.InspectFile(longPath, true);
+            Check(longInspected != null && longInspected.Path == longPath, "inspect long path works");
+
             // Clock skew: a stamp a few minutes ahead clamps to now; a far-future or empty one is dropped.
             long now = DateTime.UtcNow.ToFileTimeUtc();
             Check(RecentFiles.StampTicks(Stamp(now - 600000000L), now) == now - 600000000L, "past stamp kept");
@@ -168,6 +181,7 @@ namespace FilePickerTeleport
             s.Modifiers = ModifierKeys.Control | ModifierKeys.Shift;
             s.Key = Key.G;
             s.Folders = new List<string> { root };
+            s.Pinned = new List<string> { Path.Combine(root, "pin.pdf") };
             Check(s.Save(file) == null, "settings first save");
             Check(File.Exists(file) && !File.Exists(file + ".new"), "settings file written cleanly");
 
@@ -175,6 +189,7 @@ namespace FilePickerTeleport
             Check(!first, "settings firstRun false on second load");
             Check(again.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && again.Key == Key.G, "settings round-trip hotkey");
             Check(again.Folders.SequenceEqual(new[] { root }), "settings round-trip folders");
+            Check(again.Pinned != null && again.Pinned.SequenceEqual(new[] { Path.Combine(root, "pin.pdf") }), "settings round-trip pinned");
 
             // Corrupt JSON must fall back to defaults without crashing.
             File.WriteAllText(file, "{ not valid json");

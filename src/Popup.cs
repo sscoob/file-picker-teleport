@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -107,12 +108,15 @@ namespace FilePickerTeleport
 
         public string Path { get; set; }
         public long WhenTicks { get; set; }
+        public DateTime WhenUtc { get; set; }
+        public long Size { get; set; }
+        public bool Pinned { get; set; }
         public string Number { get; set; }
         public string Name { get; set; }
         public string Query { get; set; }
         public string Detail { get; set; }
         public string Age { get; set; }
-        public string Spoken { get { return Number + ", " + Name + ", " + Detail + (string.IsNullOrEmpty(Age) ? "" : ", " + Age); } }
+        public string Spoken { get { return Number + ", " + (Pinned ? "Pinned, " : "") + Name + ", " + Detail + (string.IsNullOrEmpty(Age) ? "" : ", " + Age); } }
         public ImageSource Thumb
         {
             get { return thumb; }
@@ -120,9 +124,132 @@ namespace FilePickerTeleport
         }
     }
 
+    // Single lazy STA worker for shell thumbnails and Quick Preview images; exits after 6 s idle.
+    internal sealed class ThumbWorker
+    {
+        private sealed class Batch
+        {
+            public List<Row> Rows;
+            public int Gen;
+            public string PreviewPath;
+            public int PreviewGen;
+        }
+
+        private readonly object gate = new object();
+        private readonly AutoResetEvent wake = new AutoResetEvent(false);
+        private readonly Func<int> currentRowGen;
+        private readonly Func<int> currentPreviewGen;
+        private readonly Action<Row, ImageSource, int> onRowThumb;
+        private readonly Action<ImageSource, int> onPreviewImage;
+        private Batch pending;
+        private bool running;
+
+        public ThumbWorker(Func<int> currentRowGen, Func<int> currentPreviewGen,
+            Action<Row, ImageSource, int> onRowThumb, Action<ImageSource, int> onPreviewImage)
+        {
+            this.currentRowGen = currentRowGen;
+            this.currentPreviewGen = currentPreviewGen;
+            this.onRowThumb = onRowThumb;
+            this.onPreviewImage = onPreviewImage;
+        }
+
+        public void RequestRows(List<Row> rows, int gen)
+        {
+            lock (gate)
+            {
+                if (pending == null) pending = new Batch();
+                pending.Rows = rows;
+                pending.Gen = gen;
+                EnsureThread();
+            }
+            wake.Set();
+        }
+
+        public void RequestPreview(string path, int gen)
+        {
+            lock (gate)
+            {
+                if (pending == null) pending = new Batch();
+                pending.PreviewPath = path;
+                pending.PreviewGen = gen;
+                EnsureThread();
+            }
+            wake.Set();
+        }
+
+        private void EnsureThread()
+        {
+            if (running) return;
+            running = true;
+            var t = new Thread(Loop);
+            t.SetApartmentState(ApartmentState.STA);
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private static ImageSource LoadShellImage(string path, int pixels)
+        {
+            const int offline = 0x1000, recallOnOpen = 0x40000, recallOnRead = 0x400000;
+            bool cloud = ((int)File.GetAttributes(RecentFiles.ExtendedPath(path)) & (offline | recallOnOpen | recallOnRead)) != 0;
+            return Native.Thumbnail(path, cloud, pixels);
+        }
+
+        private void Loop()
+        {
+            while (true)
+            {
+                Batch job;
+                lock (gate)
+                {
+                    job = pending;
+                    pending = null;
+                    if (job == null)
+                    {
+                        // Wait outside lock; exit thread after 6 s idle.
+                    }
+                }
+                if (job == null)
+                {
+                    if (!wake.WaitOne(6000))
+                    {
+                        lock (gate)
+                        {
+                            if (pending == null) { running = false; return; }
+                        }
+                    }
+                    continue;
+                }
+                if (!string.IsNullOrEmpty(job.PreviewPath) && job.PreviewGen == currentPreviewGen())
+                {
+                    try
+                    {
+                        ImageSource img = LoadShellImage(job.PreviewPath, 256);
+                        if (job.PreviewGen == currentPreviewGen()) onPreviewImage(img, job.PreviewGen);
+                    }
+                    catch (Exception) { }
+                }
+                if (job.Rows != null && job.Gen == currentRowGen())
+                {
+                    for (int i = 0; i < job.Rows.Count; i++)
+                    {
+                        if (job.Gen != currentRowGen()) break;
+                        Row r = job.Rows[i];
+                        try
+                        {
+                            ImageSource img = LoadShellImage(r.Path, 96);
+                            if (job.Gen != currentRowGen()) break;
+                            onRowThumb(r, img, job.Gen);
+                        }
+                        catch (Exception) { }
+                    }
+                }
+            }
+        }
+    }
+
     internal sealed class Popup : Window
     {
-        private const int PageSize = 5, ScanCount = 80, MaxQueryLength = 40, MaxCachedThumbs = 24;
+        private const int PageSize = 5, ScanCount = 80, MaxQueryLength = 40, MaxCachedThumbs = 24, MaxPinned = 20;
         private static readonly TimeSpan Budget = TimeSpan.FromSeconds(2);
 
         private sealed class ThumbEntry
@@ -135,14 +262,18 @@ namespace FilePickerTeleport
         private readonly Action onHidden;
         private readonly ListBox list;
         private readonly TextBlock title, status, filterText, pageText, modeText, footerAction, footerEsc;
-        private readonly Border filterBadge, modeBadge;
+        private readonly TextBlock previewName, previewMeta, previewPath;
+        private readonly Image previewImage;
+        private readonly Border filterBadge, modeBadge, previewPane;
         private readonly FrameworkElement pager, footerCopyHint;
-        private readonly Button prevPage, nextPage;
+        private readonly Button prevPage, nextPage, catAll, catImages, catVideos, catDocs;
         private readonly DispatcherTimer statusTimer, thumbDebounce;
         private readonly Dictionary<string, ThumbEntry> thumbCache = new Dictionary<string, ThumbEntry>(StringComparer.OrdinalIgnoreCase);
+        private readonly ThumbWorker thumbWorker;
         private IntPtr target;
         private DialogKind targetKind;
-        private bool picking;
+        private FileCategory category = FileCategory.All;
+        private bool picking, previewOpen;
         private Key pressed;
         private Row mouseDownRow;
         private Point? lastMousePos;
@@ -151,7 +282,7 @@ namespace FilePickerTeleport
         private int folderCount, page;
         private string query = "";
         private CancellationTokenSource scanCts;
-        private volatile int showing, thumbGen;
+        private volatile int showing, thumbGen, previewGen;
 
         public Popup(Settings settings, Action onHidden)
         {
@@ -184,10 +315,42 @@ namespace FilePickerTeleport
             footerAction = (TextBlock)root.FindName("FooterAction");
             footerEsc = (TextBlock)root.FindName("FooterEsc");
             footerCopyHint = (FrameworkElement)root.FindName("FooterCopyHint");
+            catAll = (Button)root.FindName("CatAll");
+            catImages = (Button)root.FindName("CatImages");
+            catVideos = (Button)root.FindName("CatVideos");
+            catDocs = (Button)root.FindName("CatDocs");
+            previewPane = (Border)root.FindName("PreviewPane");
+            previewImage = (Image)root.FindName("PreviewImage");
+            previewName = (TextBlock)root.FindName("PreviewName");
+            previewMeta = (TextBlock)root.FindName("PreviewMeta");
+            previewPath = (TextBlock)root.FindName("PreviewPath");
+
+            thumbWorker = new ThumbWorker(
+                () => thumbGen,
+                () => previewGen,
+                (r, img, gen) => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (gen != thumbGen) return;
+                    if (img != null)
+                    {
+                        if (thumbCache.Count >= MaxCachedThumbs) thumbCache.Clear();
+                        thumbCache[r.Path] = new ThumbEntry { WhenTicks = r.WhenTicks, Image = img };
+                    }
+                    r.Thumb = img;
+                })),
+                (img, gen) => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (gen != previewGen || !previewOpen) return;
+                    previewImage.Source = img;
+                })));
 
             ((Button)root.FindName("ClearFilter")).Click += delegate { if (query.Length > 0) { query = ""; page = 0; ApplyFilter(false); } };
             prevPage.Click += delegate { ChangePage(-1); };
             nextPage.Click += delegate { ChangePage(1); };
+            catAll.Click += delegate { SetCategory(FileCategory.All); };
+            catImages.Click += delegate { SetCategory(FileCategory.Images); };
+            catVideos.Click += delegate { SetCategory(FileCategory.Videos); };
+            catDocs.Click += delegate { SetCategory(FileCategory.Docs); };
 
             statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             statusTimer.Tick += delegate
@@ -202,7 +365,7 @@ namespace FilePickerTeleport
                 thumbDebounce.Stop();
                 List<Row> rows = pendingThumbRows;
                 pendingThumbRows = null;
-                if (IsVisible && rows != null && rows.Count > 0) StartThumbLoad(rows, ++thumbGen);
+                if (IsVisible && rows != null && rows.Count > 0) RequestRowThumbs(rows, ++thumbGen);
             };
 
             Deactivated += delegate { HidePopup(); };
@@ -210,6 +373,7 @@ namespace FilePickerTeleport
             PreviewKeyUp += OnKeyUp;
             PreviewTextInput += OnTextInput;
             PreviewMouseWheel += OnWheel;
+            list.SelectionChanged += delegate { if (previewOpen) UpdatePreview(list.SelectedItem as Row); };
             list.AddHandler(Button.ClickEvent, new RoutedEventHandler(OnRowActionClick));
             list.MouseMove += delegate(object o, MouseEventArgs e)
             {
@@ -234,6 +398,123 @@ namespace FilePickerTeleport
             };
         }
 
+        private void SetCategory(FileCategory next)
+        {
+            if (category == next) return;
+            category = next;
+            page = 0;
+            UpdateCategoryChips();
+            ApplyFilter(false);
+        }
+
+        private void UpdateCategoryChips()
+        {
+            catAll.Tag = category == FileCategory.All ? "Active" : null;
+            catImages.Tag = category == FileCategory.Images ? "Active" : null;
+            catVideos.Tag = category == FileCategory.Videos ? "Active" : null;
+            catDocs.Tag = category == FileCategory.Docs ? "Active" : null;
+        }
+
+        private void TogglePreview()
+        {
+            var row = list.SelectedItem as Row;
+            if (!previewOpen && row == null) return;
+            previewOpen = !previewOpen;
+            if (previewOpen)
+            {
+                previewPane.Visibility = Visibility.Visible;
+                UpdatePreview(row);
+            }
+            else
+            {
+                previewGen++;
+                previewImage.Source = null;
+                previewPane.Visibility = Visibility.Collapsed;
+            }
+            UpdateFooterEsc();
+        }
+
+        private void UpdatePreview(Row row)
+        {
+            if (!previewOpen) return;
+            if (row == null)
+            {
+                previewGen++;
+                previewImage.Source = null;
+                previewPane.Visibility = Visibility.Collapsed;
+                previewOpen = false;
+                UpdateFooterEsc();
+                return;
+            }
+            previewName.Text = row.Name;
+            string stamp = row.WhenUtc > DateTime.MinValue
+                ? row.WhenUtc.ToLocalTime().ToString("MMM d, yyyy  h:mm tt", CultureInfo.InvariantCulture)
+                : "";
+            previewMeta.Text = RecentFiles.FormatSize(row.Size) + (stamp.Length > 0 ? "  \u00B7  " + stamp : "");
+            previewPath.Text = row.Path;
+            previewImage.Source = row.Thumb;
+            thumbWorker.RequestPreview(row.Path, ++previewGen);
+        }
+
+        private void UpdateFooterEsc()
+        {
+            footerEsc.Text = previewOpen ? "close preview"
+                : query.Length > 0 ? "clear"
+                : category != FileCategory.All ? "all files"
+                : "close";
+        }
+
+        private void TogglePin(Row row)
+        {
+            if (row == null || allFiles == null) return;
+            if (settings.Pinned == null) settings.Pinned = new List<string>();
+            int existing = settings.Pinned.FindIndex(p => string.Equals(p, row.Path, StringComparison.OrdinalIgnoreCase));
+            bool nowPinned;
+            if (existing >= 0)
+            {
+                settings.Pinned.RemoveAt(existing);
+                nowPinned = false;
+            }
+            else
+            {
+                if (settings.Pinned.Count >= MaxPinned) settings.Pinned.RemoveAt(settings.Pinned.Count - 1);
+                settings.Pinned.Insert(0, row.Path);
+                nowPinned = true;
+            }
+            settings.Save();
+            for (int i = 0; i < allFiles.Count; i++)
+            {
+                if (string.Equals(allFiles[i].Path, row.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    allFiles[i].Pinned = nowPinned;
+                    break;
+                }
+            }
+            SortAllFiles();
+            ApplyFilter(false);
+        }
+
+        private void SortAllFiles()
+        {
+            if (allFiles == null) return;
+            var pinOrder = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (settings.Pinned != null)
+            {
+                for (int i = 0; i < settings.Pinned.Count; i++)
+                    if (!pinOrder.ContainsKey(settings.Pinned[i])) pinOrder[settings.Pinned[i]] = i;
+            }
+            allFiles.Sort((a, b) =>
+            {
+                int pa, pb;
+                bool aPin = pinOrder.TryGetValue(a.Path, out pa);
+                bool bPin = pinOrder.TryGetValue(b.Path, out pb);
+                if (aPin != bPin) return aPin ? -1 : 1;
+                if (aPin) return pa.CompareTo(pb);
+                int t = b.WhenTicks.CompareTo(a.WhenTicks);
+                return t != 0 ? t : StringComparer.OrdinalIgnoreCase.Compare(a.Path, b.Path);
+            });
+        }
+
         private void OnRowActionClick(object sender, RoutedEventArgs e)
         {
             var btn = e.OriginalSource as Button;
@@ -241,7 +522,8 @@ namespace FilePickerTeleport
             var row = btn.DataContext as Row;
             if (row == null) return;
             string tag = btn.Tag as string;
-            if (tag == "Copy") { e.Handled = true; Pick(row, true, false); }
+            if (tag == "Pin") { e.Handled = true; TogglePin(row); }
+            else if (tag == "Copy") { e.Handled = true; Pick(row, true, false); }
             else if (tag == "Reveal") { e.Handled = true; Reveal(row); }
         }
 
@@ -263,13 +545,19 @@ namespace FilePickerTeleport
             ApplyFilter(false);
         }
 
+        private bool MatchesCurrentFilters(RecentFile f)
+        {
+            if (!RecentFiles.MatchesCategory(f.Path, category)) return false;
+            return query.Length == 0 || RecentFiles.MatchesQuery(f.Path, f.Root, query);
+        }
+
         private int CountMatches()
         {
             if (allFiles == null) return 0;
-            if (query.Length == 0) return allFiles.Count;
+            if (query.Length == 0 && category == FileCategory.All) return allFiles.Count;
             int n = 0;
             for (int i = 0; i < allFiles.Count; i++)
-                if (RecentFiles.MatchesQuery(allFiles[i].Path, allFiles[i].Root, query)) n++;
+                if (MatchesCurrentFilters(allFiles[i])) n++;
             return n;
         }
 
@@ -302,12 +590,18 @@ namespace FilePickerTeleport
             pendingThumbRows = null;
             showing++;
             thumbGen++;
+            previewGen++;
             mouseDownRow = null;
             allFiles = null;
             query = "";
+            category = FileCategory.All;
+            previewOpen = false;
             page = 0;
             filterBadge.Visibility = Visibility.Collapsed;
             pager.Visibility = Visibility.Collapsed;
+            previewPane.Visibility = Visibility.Collapsed;
+            previewImage.Source = null;
+            UpdateCategoryChips();
             list.ItemsSource = null;
             BeginAnimation(OpacityProperty, null);
             if (IsVisible) Hide();
@@ -327,9 +621,14 @@ namespace FilePickerTeleport
             lastMousePos = null;
             allFiles = null;
             query = "";
+            category = FileCategory.All;
+            previewOpen = false;
             page = 0;
             filterBadge.Visibility = Visibility.Collapsed;
             pager.Visibility = Visibility.Collapsed;
+            previewPane.Visibility = Visibility.Collapsed;
+            previewImage.Source = null;
+            UpdateCategoryChips();
             int mine = ++showing;
             var cts = new CancellationTokenSource();
             scanCts = cts;
@@ -350,7 +649,7 @@ namespace FilePickerTeleport
                 : targetKind == DialogKind.File ? "fill"
                 : "copy";
             footerCopyHint.Visibility = isDialog ? Visibility.Visible : Visibility.Collapsed;
-            footerEsc.Text = "close";
+            UpdateFooterEsc();
             list.ItemsSource = null;
             status.Text = "";
             statusTimer.Start();
@@ -371,8 +670,38 @@ namespace FilePickerTeleport
             list.Focus();
 
             List<string> folders = settings.Folders.ToList();
+            List<string> pinnedPaths = settings.Pinned != null ? settings.Pinned.ToList() : new List<string>();
             folderCount = folders.Count;
-            List<RecentFile> files = await Task.Run(() => RecentFiles.Find(folders, ScanCount, Budget, cts.Token));
+            List<RecentFile> files = await Task.Run(() =>
+            {
+                List<RecentFile> scanned = RecentFiles.Find(folders, ScanCount, Budget, cts.Token);
+                if (cts.IsCancellationRequested || pinnedPaths.Count == 0) return scanned;
+                var byPath = new Dictionary<string, RecentFile>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < scanned.Count; i++) byPath[scanned[i].Path] = scanned[i];
+                var merged = new List<RecentFile>(scanned.Count + pinnedPaths.Count);
+                var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < pinnedPaths.Count; i++)
+                {
+                    string p = pinnedPaths[i];
+                    if (string.IsNullOrWhiteSpace(p) || !used.Add(p)) continue;
+                    RecentFile existing;
+                    if (byPath.TryGetValue(p, out existing))
+                    {
+                        existing.Pinned = true;
+                        merged.Add(existing);
+                    }
+                    else
+                    {
+                        RecentFile inspected = RecentFiles.InspectFile(p, true);
+                        if (inspected != null) merged.Add(inspected);
+                    }
+                }
+                for (int i = 0; i < scanned.Count; i++)
+                {
+                    if (used.Add(scanned[i].Path)) merged.Add(scanned[i]);
+                }
+                return merged;
+            });
             if (mine != showing || !IsVisible) return;
             statusTimer.Stop();
             allFiles = files;
@@ -386,21 +715,20 @@ namespace FilePickerTeleport
                 filterText.Text = query;
                 filterBadge.Visibility = Visibility.Visible;
                 modeBadge.Visibility = Visibility.Collapsed;
-                footerEsc.Text = "clear";
             }
             else
             {
                 filterBadge.Visibility = Visibility.Collapsed;
                 modeBadge.Visibility = Visibility.Visible;
-                footerEsc.Text = "close";
             }
+            UpdateFooterEsc();
 
             if (allFiles == null) return;
             var matches = new List<RecentFile>(allFiles.Count);
             for (int i = 0; i < allFiles.Count; i++)
             {
                 RecentFile f = allFiles[i];
-                if (query.Length == 0 || RecentFiles.MatchesQuery(f.Path, f.Root, query)) matches.Add(f);
+                if (MatchesCurrentFilters(f)) matches.Add(f);
             }
 
             int total = matches.Count;
@@ -431,6 +759,9 @@ namespace FilePickerTeleport
                 {
                     Path = f.Path,
                     WhenTicks = f.WhenTicks,
+                    WhenUtc = f.WhenUtc,
+                    Size = f.Size,
+                    Pinned = f.Pinned,
                     Number = (i + 1).ToString(),
                     Name = System.IO.Path.GetFileName(f.Path),
                     Query = query,
@@ -440,7 +771,7 @@ namespace FilePickerTeleport
                 });
             }
             status.Text = rows.Count > 0 ? ""
-                : query.Length > 0 ? "No matching files"
+                : (query.Length > 0 || category != FileCategory.All) ? "No matching files"
                 : folderCount > 0 ? "No files in your folders yet"
                 : "Add a folder in Settings";
             list.ItemsSource = rows;
@@ -452,51 +783,27 @@ namespace FilePickerTeleport
                 UpdateLayout();
                 var first = list.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem;
                 if (first != null) first.Focus();
+                if (previewOpen) UpdatePreview(rows[0]);
                 if (debounceThumbs)
                 {
                     thumbGen++;
                     pendingThumbRows = rows;
                     thumbDebounce.Start();
                 }
-                else StartThumbLoad(rows, ++thumbGen);
+                else RequestRowThumbs(rows, ++thumbGen);
             }
-            else thumbGen++;
+            else
+            {
+                thumbGen++;
+                if (previewOpen) UpdatePreview(null);
+            }
         }
 
-        private void StartThumbLoad(List<Row> rows, int gen)
+        private void RequestRowThumbs(List<Row> rows, int gen)
         {
             List<Row> missing = rows.Where(r => r.Thumb == null).ToList();
             if (missing.Count == 0) return;
-            var thread = new Thread(() =>
-            {
-                foreach (Row row in missing)
-                {
-                    if (gen != thumbGen) return;
-                    Row r = row;
-                    try
-                    {
-                        // Cloud-only files get an icon: a thumbnail would download them.
-                        const int offline = 0x1000, recallOnOpen = 0x40000, recallOnRead = 0x400000;
-                        bool cloud = ((int)File.GetAttributes(RecentFiles.ExtendedPath(r.Path)) & (offline | recallOnOpen | recallOnRead)) != 0;
-                        ImageSource image = Native.Thumbnail(r.Path, cloud, 96);
-                        if (gen != thumbGen) return;
-                        Dispatcher.BeginInvoke(new Action(() =>
-                        {
-                            if (gen != thumbGen) return;
-                            if (image != null)
-                            {
-                                if (thumbCache.Count >= MaxCachedThumbs) thumbCache.Clear();
-                                thumbCache[r.Path] = new ThumbEntry { WhenTicks = r.WhenTicks, Image = image };
-                            }
-                            r.Thumb = image;
-                        }));
-                    }
-                    catch (Exception) { } // Non-fatal: row displays cleanly without a thumbnail.
-                }
-            });
-            thread.SetApartmentState(ApartmentState.STA);
-            thread.IsBackground = true;
-            thread.Start();
+            thumbWorker.RequestRows(missing, gen);
         }
 
         private void OnTextInput(object sender, TextCompositionEventArgs e)
@@ -535,7 +842,14 @@ namespace FilePickerTeleport
                     return;
                 }
                 if (key == Key.E) { Reveal(list.SelectedItem as Row); e.Handled = true; return; }
+                if (key == Key.P) { TogglePin(list.SelectedItem as Row); e.Handled = true; return; }
                 if (key == Key.Back && query.Length > 0) { query = ""; page = 0; ApplyFilter(true); e.Handled = true; return; }
+            }
+            if (key == Key.Space && query.Length == 0 && mods == ModifierKeys.None && !e.IsRepeat && !picking)
+            {
+                TogglePreview();
+                e.Handled = true;
+                return;
             }
             if (key == Key.Back && query.Length > 0)
             {
@@ -545,11 +859,26 @@ namespace FilePickerTeleport
                 e.Handled = true;
                 return;
             }
-            if (key == Key.Escape && query.Length > 0)
+            if (key == Key.Escape)
             {
-                if (!e.IsRepeat) { query = ""; page = 0; ApplyFilter(false); }
-                e.Handled = true;
-                return;
+                if (previewOpen)
+                {
+                    if (!e.IsRepeat) TogglePreview();
+                    e.Handled = true;
+                    return;
+                }
+                if (query.Length > 0)
+                {
+                    if (!e.IsRepeat) { query = ""; page = 0; ApplyFilter(false); }
+                    e.Handled = true;
+                    return;
+                }
+                if (category != FileCategory.All)
+                {
+                    if (!e.IsRepeat) SetCategory(FileCategory.All);
+                    e.Handled = true;
+                    return;
+                }
             }
             if ((mods & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) == 0)
             {
