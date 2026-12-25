@@ -133,6 +133,37 @@ namespace FilePickerTeleport
             return ext.Length <= 4 ? ext : ext.Substring(0, 4);
         }
 
+        internal static string PickWritableFolder(IList<string> folders)
+        {
+            if (folders != null)
+            {
+                for (int i = 0; i < folders.Count; i++)
+                {
+                    string f = folders[i];
+                    if (string.IsNullOrWhiteSpace(f)) continue;
+                    try
+                    {
+                        string full = Path.GetFullPath(f);
+                        if (Directory.Exists(ExtendedPath(full))) return full;
+                    }
+                    catch (Exception) { }
+                }
+            }
+            return Path.GetTempPath().TrimEnd('\\');
+        }
+
+        internal static string UniqueFilePath(string dir, string stem, string ext)
+        {
+            string candidate = Path.Combine(dir, stem + ext);
+            if (!File.Exists(ExtendedPath(candidate))) return candidate;
+            for (int n = 2; n < 1000; n++)
+            {
+                candidate = Path.Combine(dir, stem + " (" + n + ")" + ext);
+                if (!File.Exists(ExtendedPath(candidate))) return candidate;
+            }
+            return Path.Combine(dir, stem + " " + Guid.NewGuid().ToString("N").Substring(0, 6) + ext);
+        }
+
         internal static bool MatchesCategory(string path, FileCategory category)
         {
             return MatchesCategory(path, category, null);

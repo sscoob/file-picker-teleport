@@ -23,9 +23,11 @@ Windows may say "Windows protected your PC" because the exe is not code-signed. 
 | Ctrl + Alt + F | Open or close the list |
 | 1 to 5 | Pick that file |
 | Up, Down, Enter | Pick with the arrows |
-| Left, Right, PageUp, PageDown, Wheel | Browse more pages (up to 80 newest files) |
+| Left, Right, PageUp, PageDown, Home, End, Wheel | Browse more pages (up to 80 newest files) |
 | Type letters | Ranked fuzzy filter across filenames and folders (`Backspace` edits, `Esc` clears) |
 | All / Images / Videos / Docs / Match (`Ctrl + 1–5`) | Filter by file type or the active dialog's file-type filter |
+| Ctrl + V | Save a clipboard screenshot/image as PNG and teleport or copy it |
+| F5 / Ctrl + R | Rescan folders immediately |
 | Ctrl + Space / Ctrl + Click | Select multiple files to fill or copy together |
 | Drag a row | Drag file(s) straight out of the popup into any app or browser |
 | Space | Toggle Quick Preview (image + dimensions or text/code snippet) |

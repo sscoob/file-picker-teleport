@@ -397,11 +397,12 @@ namespace FilePickerTeleport
         private readonly Image previewImage;
         private readonly Border filterBadge, modeBadge, modeDot, previewPane, batchBadge, searchHint;
         private readonly FrameworkElement pager, footerCopyHint, previewSnippetPane;
-        private readonly Button prevPage, nextPage, catAll, catImages, catVideos, catDocs, catDialog, batchGo;
+        private readonly Button prevPage, nextPage, catAll, catImages, catVideos, catDocs, catDialog, batchGo, clipBanner;
         private readonly DispatcherTimer statusTimer, thumbDebounce;
         private readonly Dictionary<string, ThumbEntry> thumbCache = new Dictionary<string, ThumbEntry>(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> selectedPaths = new List<string>();
         private readonly ThumbWorker thumbWorker;
+        private BitmapSource clipboardImage;
         private IntPtr target;
         private DialogKind targetKind;
         private FileCategory category = FileCategory.All;
@@ -461,6 +462,7 @@ namespace FilePickerTeleport
             catVideos = (Button)root.FindName("CatVideos");
             catDocs = (Button)root.FindName("CatDocs");
             catDialog = (Button)root.FindName("CatDialog");
+            clipBanner = (Button)root.FindName("ClipBanner");
             batchBadge = (Border)root.FindName("BatchBadge");
             batchGo = (Button)root.FindName("BatchGo");
             previewPane = (Border)root.FindName("PreviewPane");
@@ -511,6 +513,8 @@ namespace FilePickerTeleport
             ((Button)root.FindName("ClearBatch")).Click += delegate { ClearSelection(); };
             ((Button)root.FindName("PreviewOpen")).Click += delegate { OpenDefault(list.SelectedItem as Row); };
             ((Button)root.FindName("PreviewCopyPath")).Click += delegate { Pick(list.SelectedItem as Row, true, true); };
+            previewPath.MouseLeftButtonUp += delegate { Pick(list.SelectedItem as Row, true, true); };
+            clipBanner.Click += delegate { SaveAndPickClipboardImage(); };
             batchGo.Click += delegate { if (selectedPaths.Count > 0) PickBatch(false, false); };
             prevPage.Click += delegate { ChangePage(-1); };
             nextPage.Click += delegate { ChangePage(1); };
@@ -970,6 +974,7 @@ namespace FilePickerTeleport
             previewImage.Source = null;
             previewSnippet.Text = "";
             previewSnippetPane.Visibility = Visibility.Collapsed;
+            ClearClipboardBanner();
             UpdateCategoryChips();
             list.ItemsSource = null;
             BeginAnimation(OpacityProperty, null);
@@ -1007,6 +1012,7 @@ namespace FilePickerTeleport
             previewImage.Source = null;
             previewSnippet.Text = "";
             previewSnippetPane.Visibility = Visibility.Collapsed;
+            ClearClipboardBanner();
             int mine = ++showing;
             var cts = new CancellationTokenSource();
             scanCts = cts;
@@ -1071,6 +1077,7 @@ namespace FilePickerTeleport
                 : "copy";
             footerCopyHint.Visibility = isDialog ? Visibility.Visible : Visibility.Collapsed;
             UpdateFooterEsc();
+            DetectClipboardImage();
 
             // Rapid reopen within 15 s: paint cached rows on frame 1 (0 ms) while background scan revalidates.
             bool usedCache = lastFiles != null && (DateTime.UtcNow - lastScanUtc) < RapidReopenWindow
@@ -1297,7 +1304,21 @@ namespace FilePickerTeleport
                 if (key == Key.E) { Reveal(list.SelectedItem as Row); e.Handled = true; return; }
                 if (key == Key.O) { OpenDefault(list.SelectedItem as Row); e.Handled = true; return; }
                 if (key == Key.P) { TogglePin(list.SelectedItem as Row); e.Handled = true; return; }
+                if (key == Key.R) { RefreshNow(); e.Handled = true; return; }
+                if (key == Key.V && clipboardImage != null) { SaveAndPickClipboardImage(); e.Handled = true; return; }
                 if (key == Key.Space) { ToggleSelect(list.SelectedItem as Row); e.Handled = true; return; }
+                if (key == Key.End)
+                {
+                    int total = CountMatches();
+                    if (total > 0)
+                    {
+                        page = (total - 1) / PageSize;
+                        ApplyFilter(false);
+                        if (list.Items.Count > 0) list.SelectedIndex = list.Items.Count - 1;
+                    }
+                    e.Handled = true;
+                    return;
+                }
                 if (key == Key.Back && query.Length > 0) { query = ""; page = 0; ApplyFilter(true); e.Handled = true; return; }
                 if ((mods & (ModifierKeys.Alt | ModifierKeys.Shift | ModifierKeys.Windows)) == 0)
                 {
@@ -1353,6 +1374,25 @@ namespace FilePickerTeleport
             }
             if ((mods & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) == 0)
             {
+                if (key == Key.F5 && !e.IsRepeat && !picking)
+                {
+                    RefreshNow();
+                    e.Handled = true;
+                    return;
+                }
+                if (key == Key.Home && list.Items.Count > 0)
+                {
+                    if (page != 0) { page = 0; ApplyFilter(false); }
+                    else list.SelectedIndex = 0;
+                    e.Handled = true;
+                    return;
+                }
+                if (key == Key.End && list.Items.Count > 0)
+                {
+                    list.SelectedIndex = list.Items.Count - 1;
+                    e.Handled = true;
+                    return;
+                }
                 if (key == Key.Right || key == Key.PageDown || (key == Key.Tab && (mods & ModifierKeys.Shift) == 0))
                 {
                     ChangePage(1);
@@ -1401,6 +1441,142 @@ namespace FilePickerTeleport
         {
             Native.SetForegroundWindow(target);
             HidePopup();
+        }
+
+        private void ClearClipboardBanner()
+        {
+            clipboardImage = null;
+            clipBanner.Visibility = Visibility.Collapsed;
+            clipBanner.ApplyTemplate();
+            var thumb = clipBanner.Template != null ? clipBanner.Template.FindName("ClipThumb", clipBanner) as Image : null;
+            if (thumb != null) thumb.Source = null;
+        }
+
+        private void DetectClipboardImage()
+        {
+            ClearClipboardBanner();
+            try
+            {
+                if (!Clipboard.ContainsImage() || Clipboard.ContainsFileDropList()) return;
+                BitmapSource img = Clipboard.GetImage();
+                if (img == null || img.PixelWidth <= 0 || img.PixelHeight <= 0) return;
+                if (img.CanFreeze) img.Freeze();
+                clipboardImage = img;
+                clipBanner.Visibility = Visibility.Visible;
+                clipBanner.ApplyTemplate();
+                var thumb = clipBanner.Template.FindName("ClipThumb", clipBanner) as Image;
+                var dims = clipBanner.Template.FindName("ClipDims", clipBanner) as TextBlock;
+                var act = clipBanner.Template.FindName("ClipAction", clipBanner) as TextBlock;
+                if (thumb != null) thumb.Source = img;
+                if (dims != null) dims.Text = img.PixelWidth + " \u00D7 " + img.PixelHeight;
+                if (act != null)
+                    act.Text = targetKind == DialogKind.Folder ? "save & fill folder"
+                        : targetKind == DialogKind.File ? "save & fill"
+                        : "save PNG";
+            }
+            catch (Exception) { ClearClipboardBanner(); }
+        }
+
+        private async void SaveAndPickClipboardImage()
+        {
+            BitmapSource img = clipboardImage;
+            if (img == null || picking) return;
+            IntPtr into = target;
+            bool fill = targetKind != DialogKind.None;
+            List<string> folders = settings.Folders.ToList();
+            picking = true;
+            try
+            {
+                string savedPath = await Task.Run(() =>
+                {
+                    try
+                    {
+                        string dir = RecentFiles.PickWritableFolder(folders);
+                        string stem = "Clipboard " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture);
+                        string path = RecentFiles.UniqueFilePath(dir, stem, ".png");
+                        var encoder = new PngBitmapEncoder();
+                        encoder.Frames.Add(BitmapFrame.Create(img));
+                        using (var fs = new FileStream(RecentFiles.ExtendedPath(path), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                            encoder.Save(fs);
+                        return path;
+                    }
+                    catch (Exception) { return null; }
+                });
+                lastFiles = null;
+                if (string.IsNullOrEmpty(savedPath))
+                {
+                    if (IsVisible) GiveBackFocus();
+                    Toast.Show("Could not save clipboard image.", into);
+                    return;
+                }
+                bool filled = fill && await Task.Run(() => FileDialogFiller.Fill(into, savedPath));
+                if (IsVisible) GiveBackFocus();
+                if (filled) { await Task.Run(() => FileDialogFiller.Focus(into)); return; }
+                bool copied = Copy(savedPath, false);
+                string fileName = System.IO.Path.GetFileName(savedPath);
+                Toast.Show(!copied ? "Saved " + fileName + " (clipboard busy)."
+                    : fill ? "Saved & copied " + fileName + ": press Ctrl+V."
+                    : "Saved & copied " + fileName + ". Press Ctrl+V to paste.", into);
+            }
+            finally { picking = false; }
+        }
+
+        private async void RefreshNow()
+        {
+            if (picking || !IsVisible) return;
+            CancelScan();
+            lastFiles = null;
+            int mine = showing;
+            var cts = new CancellationTokenSource();
+            scanCts = cts;
+            DetectClipboardImage();
+            List<string> folders = settings.Folders.ToList();
+            List<string> pinnedPaths = settings.Pinned != null ? settings.Pinned.ToList() : new List<string>();
+            folderCount = folders.Count;
+            string foldersKey = JoinKey(folders), pinnedKey = JoinKey(pinnedPaths);
+            IntPtr scanTarget = target;
+            DialogKind scanKind = targetKind;
+            ScanOutput output = await Task.Run(() =>
+            {
+                HashSet<string> exts = scanKind == DialogKind.File ? FileDialogFiller.GetDialogExtensions(scanTarget) : null;
+                List<RecentFile> scanned = RecentFiles.Find(folders, ScanCount, Budget, cts.Token);
+                if (cts.IsCancellationRequested || pinnedPaths.Count == 0)
+                    return new ScanOutput { Files = scanned, DialogExts = exts };
+                var byPath = new Dictionary<string, RecentFile>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < scanned.Count; i++) byPath[scanned[i].Path] = scanned[i];
+                var merged = new List<RecentFile>(scanned.Count + pinnedPaths.Count);
+                var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < pinnedPaths.Count; i++)
+                {
+                    string p = pinnedPaths[i];
+                    if (string.IsNullOrWhiteSpace(p) || !used.Add(p)) continue;
+                    RecentFile existing;
+                    if (byPath.TryGetValue(p, out existing))
+                    {
+                        existing.Pinned = true;
+                        merged.Add(existing);
+                    }
+                    else
+                    {
+                        RecentFile inspected = RecentFiles.InspectFile(p, true);
+                        if (inspected != null) merged.Add(inspected);
+                    }
+                }
+                for (int i = 0; i < scanned.Count; i++)
+                {
+                    if (used.Add(scanned[i].Path)) merged.Add(scanned[i]);
+                }
+                return new ScanOutput { Files = merged, DialogExts = exts };
+            });
+            if (mine != showing || !IsVisible) return;
+            lastFiles = output.Files;
+            lastFoldersKey = foldersKey;
+            lastPinnedKey = pinnedKey;
+            lastScanUtc = DateTime.UtcNow;
+            dialogExts = output.DialogExts;
+            allFiles = output.Files;
+            UpdateCategoryChips();
+            ApplyFilter(false);
         }
 
         private async void OpenDefault(Row row)

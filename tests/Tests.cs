@@ -173,6 +173,18 @@ namespace FilePickerTeleport
             Check(RecentFiles.ExtensionBadge("notes.markdown") == "MARK", "extension badge capped at 4");
             Check(RecentFiles.ExtensionBadge("Makefile") == "", "extension badge empty without ext");
 
+            // Writable folder selection and collision-safe unique paths (used for clipboard PNG saves).
+            Check(RecentFiles.PickWritableFolder(new[] { Path.Combine(root, "nope"), rootA }) == rootA, "pick writable skips missing folder");
+            Check(Directory.Exists(RecentFiles.PickWritableFolder(new[] { Path.Combine(root, "nope") })), "pick writable falls back to temp");
+            string u1 = RecentFiles.UniqueFilePath(rootA, "clip", ".png");
+            Check(u1 == Path.Combine(rootA, "clip.png"), "unique path first candidate");
+            File.WriteAllText(u1, "1");
+            string u2 = RecentFiles.UniqueFilePath(rootA, "clip", ".png");
+            Check(u2 == Path.Combine(rootA, "clip (2).png"), "unique path increments on collision");
+            File.WriteAllText(u2, "2");
+            string u3 = RecentFiles.UniqueFilePath(rootA, "clip", ".png");
+            Check(u3 == Path.Combine(rootA, "clip (3).png"), "unique path increments again");
+
             // Ranked fuzzy search and highlight mask.
             int sPrefix = RecentFiles.MatchScore(@"C:\Downloads\final_cut.png", @"C:\Downloads", "fin");
             int sWord = RecentFiles.MatchScore(@"C:\Downloads\hello final cut.png", @"C:\Downloads", "fin");

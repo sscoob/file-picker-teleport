@@ -325,6 +325,28 @@ namespace FilePickerTeleport
       </StackPanel>
     </DockPanel>
   </Border>
+  <Button x:Name='ClipBanner' DockPanel.Dock='Top' Visibility='Collapsed' Focusable='False' Cursor='Hand' FocusVisualStyle='{x:Null}' Margin='10,8,10,0' ToolTip='Save clipboard screenshot as PNG and teleport it (Ctrl+V)'>
+    <Button.Template><ControlTemplate TargetType='Button'>
+      <Border x:Name='CB' Background='#18100B' BorderBrush='#4A2411' BorderThickness='1' CornerRadius='9' Padding='10,6'>
+        <DockPanel>
+          <StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Center'>
+            <Border Style='{StaticResource Keycap}' Background='#24130A' BorderBrush='#5B2B14'><TextBlock Text='Ctrl+V' FontSize='10' Foreground='#FF9C70'/></Border>
+            <TextBlock x:Name='ClipAction' Text='save &amp; fill' FontSize='11' Foreground='#C8A08C' Margin='6,0,0,0' VerticalAlignment='Center'/>
+          </StackPanel>
+          <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
+            <Border Width='26' Height='26' CornerRadius='5' Background='#0E0E0E' BorderBrush='#3A1E10' BorderThickness='1' Margin='0,0,10,0' ClipToBounds='True'>
+              <Image x:Name='ClipThumb' Stretch='UniformToFill' RenderOptions.BitmapScalingMode='HighQuality'/>
+            </Border>
+            <TextBlock Text='Clipboard image' FontSize='12.5' FontWeight='SemiBold' Foreground='#F5F5F5' VerticalAlignment='Center'/>
+            <TextBlock x:Name='ClipDims' FontSize='11.5' Foreground='#FF8A54' Margin='8,0,0,0' VerticalAlignment='Center'/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='CB' Property='Background' Value='#22140C'/><Setter TargetName='CB' Property='BorderBrush' Value='#FF5C1A'/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Button.Template>
+  </Button>
   <Border DockPanel.Dock='Bottom' Background='#0E0E0E' BorderBrush='#1D1D1D' BorderThickness='0,1,0,0' CornerRadius='0,0,13,13' Padding='14,9'>
     <DockPanel>
       <StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Center'>
@@ -374,7 +396,7 @@ namespace FilePickerTeleport
         <StackPanel VerticalAlignment='Center'>
           <TextBlock x:Name='PreviewName' FontSize='14' FontWeight='SemiBold' Foreground='#F5F5F5' TextTrimming='CharacterEllipsis'/>
           <TextBlock x:Name='PreviewMeta' FontSize='11.5' Foreground='#FF5C1A' Margin='0,3,0,0' TextTrimming='CharacterEllipsis'/>
-          <TextBlock x:Name='PreviewPath' FontSize='11' Foreground='#8A8A8A' TextWrapping='Wrap' MaxHeight='42' TextTrimming='CharacterEllipsis' Margin='0,5,0,0'/>
+          <TextBlock x:Name='PreviewPath' FontSize='11' Foreground='#8A8A8A' TextWrapping='Wrap' MaxHeight='42' TextTrimming='CharacterEllipsis' Margin='0,5,0,0' Cursor='Hand' ToolTip='Click to copy full path'/>
         </StackPanel>
       </DockPanel>
     </DockPanel>
