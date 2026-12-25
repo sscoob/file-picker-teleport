@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -29,8 +30,8 @@ namespace FilePickerTeleport
 
         private readonly App app;
         private readonly Button hotkey, remove;
-        private readonly TextBlock error, folderCount;
-        private readonly Border dropZone;
+        private readonly TextBlock error, folderCount, pinCount;
+        private readonly Border dropZone, pinsCard;
         private readonly ListBox folders;
         private readonly Brush normalDropBorder = new SolidColorBrush(Color.FromRgb(0x26, 0x26, 0x26));
         private readonly Brush activeDropBorder = new SolidColorBrush(Color.FromRgb(0xFF, 0x5C, 0x1A));
@@ -61,15 +62,20 @@ namespace FilePickerTeleport
             remove = (Button)root.FindName("Remove");
             error = (TextBlock)root.FindName("Error");
             folderCount = (TextBlock)root.FindName("FolderCount");
+            pinsCard = (Border)root.FindName("PinsCard");
+            pinCount = (TextBlock)root.FindName("PinCount");
             dropZone = (Border)root.FindName("FolderDropZone");
             folders = (ListBox)root.FindName("Folders");
             var startup = (CheckBox)root.FindName("Startup");
             Version ver = Assembly.GetExecutingAssembly().GetName().Version;
             ((TextBlock)root.FindName("Version")).Text = "v" + ver.Major + "." + ver.Minor + "." + ver.Build;
 
+            ((Button)root.FindName("TryPopup")).Click += delegate { app.TogglePopup(); };
+            ((Button)root.FindName("ClearPins")).Click += delegate { ClearPins(); };
             hotkey.Click += delegate { StartRecording(); };
             hotkey.LostKeyboardFocus += delegate { StopRecording(); };
             SourceInitialized += delegate { Native.DarkTitleBar(new WindowInteropHelper(this).Handle); };
+            Activated += delegate { ShowPins(); };
             Closed += delegate { StopRecording(); };
             PreviewKeyDown += OnKey;
             PreviewKeyUp += OnKeyUp;
@@ -77,6 +83,15 @@ namespace FilePickerTeleport
             ((Button)root.FindName("ResetFolders")).Click += delegate { ResetFolders(); };
             remove.Click += delegate { RemoveFolder(); };
             folders.SelectionChanged += delegate { remove.IsEnabled = folders.SelectedItem != null; };
+            folders.MouseDoubleClick += delegate
+            {
+                var row = folders.SelectedItem as FolderRow;
+                if (row != null && !row.Missing)
+                {
+                    try { Process.Start("explorer.exe", "\"" + row.FullPath + "\""); }
+                    catch (Exception) { }
+                }
+            };
             folders.KeyDown += delegate(object o, KeyEventArgs e)
             {
                 if (e.Key == Key.Delete && folders.SelectedItem != null) { RemoveFolder(); e.Handled = true; }
@@ -98,8 +113,24 @@ namespace FilePickerTeleport
 
             ShowHotkey();
             ShowFolders();
+            ShowPins();
             if (!app.HotkeyWorks) SetError(Taken);
             else if (app.StartupError != null) SetError("Could not save: " + app.StartupError);
+        }
+
+        private void ShowPins()
+        {
+            int n = app.Settings.Pinned == null ? 0 : app.Settings.Pinned.Count;
+            pinsCard.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+            pinCount.Text = n == 1 ? "1 pinned file" : n + " pinned files";
+        }
+
+        private void ClearPins()
+        {
+            if (app.Settings.Pinned == null || app.Settings.Pinned.Count == 0) return;
+            app.Settings.Pinned.Clear();
+            SaveSettings();
+            ShowPins();
         }
 
         private void SetError(string message)

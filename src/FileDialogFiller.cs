@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -107,6 +108,71 @@ namespace FilePickerTeleport
             return Detect(hwnd) != DialogKind.None;
         }
 
+        // Parses extensions from Windows file-type combo labels such as "Images (*.png; *.jpg; *.webp)".
+        // Returns null when the filter accepts all files (*.*) or has no concrete extensions.
+        internal static HashSet<string> ParseFilterExtensions(string label)
+        {
+            if (string.IsNullOrWhiteSpace(label)) return null;
+            HashSet<string> result = null;
+            int pos = 0;
+            while (pos < label.Length)
+            {
+                int star = label.IndexOf("*.", pos, StringComparison.Ordinal);
+                if (star < 0) break;
+                int start = star + 1; // keep leading '.'
+                int end = start + 1;
+                while (end < label.Length)
+                {
+                    char c = label[end];
+                    if (c == ';' || c == ')' || c == ' ' || c == ',' || c == '|' || c == '\t') break;
+                    end++;
+                }
+                string ext = label.Substring(start, end - start);
+                if (ext == ".*" || ext.IndexOf('*') >= 0 || ext.IndexOf('?') >= 0) return null;
+                if (ext.Length >= 2 && ext.Length <= 13)
+                {
+                    bool valid = true;
+                    for (int i = 1; i < ext.Length; i++)
+                    {
+                        char c = ext[i];
+                        if (!char.IsLetterOrDigit(c) && c != '_' && c != '-') { valid = false; break; }
+                    }
+                    if (valid)
+                    {
+                        if (result == null) result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        result.Add(ext);
+                    }
+                }
+                pos = end;
+            }
+            return result;
+        }
+
+        // Reads the active file-type filter dropdown of a native File dialog, if it specifies concrete extensions.
+        public static HashSet<string> GetDialogExtensions(IntPtr dialog)
+        {
+            bool folder;
+            IntPtr edit = FindEdit(dialog, out folder);
+            if (edit == IntPtr.Zero || folder) return null;
+            IntPtr editParent = GetParent(edit);
+            var clsBuf = new StringBuilder(128);
+            var txtBuf = new StringBuilder(512);
+            HashSet<string> found = null;
+            EnumChildWindows(dialog, delegate(IntPtr hwnd, IntPtr unused)
+            {
+                if (hwnd == editParent || !IsWindowVisible(hwnd)) return true;
+                if (ClassName(hwnd, clsBuf) != "ComboBox") return true;
+                IntPtr res;
+                txtBuf.Clear();
+                if (Read(hwnd, 0x0d, new IntPtr(txtBuf.Capacity), txtBuf, 0x23, 100, out res) == IntPtr.Zero) return true;
+                string text = txtBuf.ToString();
+                if (text.IndexOf("*.", StringComparison.Ordinal) < 0) return true;
+                found = ParseFilterExtensions(text);
+                return false;
+            }, IntPtr.Zero);
+            return found;
+        }
+
         // Windows restores a dialog's old focus when it is activated, so call this after activating it.
         public static void Focus(IntPtr dialog)
         {
@@ -115,6 +181,34 @@ namespace FilePickerTeleport
             if (edit == IntPtr.Zero) return;
             Send(dialog, 0x28, edit, new IntPtr(1), 0x23, 250, out result);
             Send(edit, 0xb1, new IntPtr(32767), new IntPtr(32767), 0x23, 250, out result);
+        }
+
+        internal static string FormatMultiple(IList<string> paths)
+        {
+            if (paths == null || paths.Count == 0) return null;
+            if (paths.Count == 1) return paths[0];
+            var sb = new StringBuilder();
+            for (int i = 0; i < paths.Count; i++)
+            {
+                string p = paths[i];
+                if (String.IsNullOrWhiteSpace(p) || p.IndexOf('\0') >= 0 || p.IndexOf('"') >= 0) return null;
+                if (i > 0) sb.Append(' ');
+                sb.Append('"').Append(p).Append('"');
+                if (sb.Length > 32767) return null;
+            }
+            return sb.ToString();
+        }
+
+        public static bool FillMultiple(IntPtr dialog, IList<string> paths)
+        {
+            if (paths == null || paths.Count == 0) return false;
+            if (paths.Count == 1) return Fill(dialog, paths[0]);
+            bool folder;
+            IntPtr edit = FindEdit(dialog, out folder);
+            if (edit == IntPtr.Zero || folder) return false;
+            string formatted = FormatMultiple(paths);
+            if (String.IsNullOrEmpty(formatted)) return false;
+            return WriteAndVerify(dialog, edit, formatted);
         }
 
         public static bool Fill(IntPtr dialog, string path)
@@ -130,17 +224,22 @@ namespace FilePickerTeleport
                 catch (NotSupportedException) { return false; }
                 if (String.IsNullOrEmpty(path)) return false;
             }
+            return WriteAndVerify(dialog, edit, path);
+        }
+
+        private static bool WriteAndVerify(IntPtr dialog, IntPtr edit, string text)
+        {
             IntPtr result;
             const uint flags = 0x23; // Block reentrancy, abort hung sends, fail if the window exits.
             if (Send(dialog, 0x28, edit, new IntPtr(1), flags, 250, out result) == IntPtr.Zero ||
-                Write(edit, 0x0c, IntPtr.Zero, path, flags, 250, out result) == IntPtr.Zero || result == IntPtr.Zero ||
-                Send(edit, 0xb1, new IntPtr(path.Length), new IntPtr(path.Length), flags, 250, out result) == IntPtr.Zero) return false;
-            var actual = new StringBuilder(path.Length + 2);
+                Write(edit, 0x0c, IntPtr.Zero, text, flags, 250, out result) == IntPtr.Zero || result == IntPtr.Zero ||
+                Send(edit, 0xb1, new IntPtr(text.Length), new IntPtr(text.Length), flags, 250, out result) == IntPtr.Zero) return false;
+            var actual = new StringBuilder(text.Length + 2);
             var gui = new GuiThreadInfo { Size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
             uint thread = GetWindowThreadProcessId(edit, IntPtr.Zero);
             return thread != 0 && GetGUIThreadInfo(thread, ref gui) && gui.Focus == edit &&
                 Read(edit, 0x0d, new IntPtr(actual.Capacity), actual, flags, 250, out result) != IntPtr.Zero &&
-                String.Equals(actual.ToString(), path, StringComparison.Ordinal);
+                String.Equals(actual.ToString(), text, StringComparison.Ordinal);
         }
     }
 }

@@ -123,6 +123,21 @@ namespace FilePickerTeleport
             }
         }
 
+        // Keeps an already-placed window inside its monitor's work area (e.g. after Quick Preview expands).
+        public static void KeepOnScreen(IntPtr window)
+        {
+            const uint nearest = 2, noSizeNoZOrderNoActivate = 0x15;
+            var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+            Rect own;
+            if (!GetMonitorInfo(MonitorFromWindow(window, nearest), ref info) || !GetWindowRect(window, out own)) return;
+            Rect area = info.Work;
+            int w = own.Right - own.Left, h = own.Bottom - own.Top;
+            int x = Math.Max(area.Left, Math.Min(own.Left, area.Right - w));
+            int y = Math.Max(area.Top, Math.Min(own.Top, area.Bottom - h));
+            if (x != own.Left || y != own.Top)
+                SetWindowPos(window, IntPtr.Zero, x, y, 0, 0, noSizeNoZOrderNoActivate);
+        }
+
         // Thumbnail, or the file type icon. Null when Windows has neither.
         public static BitmapSource Thumbnail(string path, bool iconOnly, int pixels)
         {

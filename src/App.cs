@@ -32,11 +32,20 @@ namespace FilePickerTeleport
 
     internal sealed class DarkMenuRenderer : Forms.ToolStripProfessionalRenderer
     {
+        private static readonly Brush AccentBar = new SolidBrush(Color.FromArgb(0xFF, 0x5C, 0x1A));
+
         public DarkMenuRenderer() : base(new DarkMenuTable()) { RoundedEdges = false; }
+
+        protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e)
+        {
+            base.OnRenderMenuItemBackground(e);
+            if (e.Item.Selected)
+                e.Graphics.FillRectangle(AccentBar, 2, 4, 3, Math.Max(4, e.Item.Height - 8));
+        }
 
         protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor = Color.FromArgb(0xF0, 0xF0, 0xF0);
+            e.TextColor = e.Item.Selected ? Color.White : Color.FromArgb(0xE8, 0xE8, 0xE8);
             base.OnRenderItemText(e);
         }
     }
@@ -94,14 +103,22 @@ namespace FilePickerTeleport
                     Native.TrimWorkingSet();
                 }
             };
-            popup = new Popup(Settings, ScheduleTrim);
             AddTrayIcon();
             ApplyHotkey();
             if (firstRun) StartupError = Settings.Save();
             openWait = ThreadPool.RegisterWaitForSingleObject(openSignal,
                 delegate { Dispatcher.BeginInvoke(new Action(ShowSettings)); }, null, -1, false);
             if (firstRun || !HotkeyWorks || StartupError != null) ShowSettings();
-            else ScheduleTrim();
+            else
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { EnsurePopup(); ScheduleTrim(); }));
+            }
+        }
+
+        private Popup EnsurePopup()
+        {
+            if (popup == null) popup = new Popup(Settings, ScheduleTrim);
+            return popup;
         }
 
         private void ScheduleTrim()
@@ -128,7 +145,7 @@ namespace FilePickerTeleport
                 Renderer = new DarkMenuRenderer(),
                 Font = new Font("Segoe UI", 9.5f)
             };
-            openMenuItem = new Forms.ToolStripMenuItem("Show recent files", null, delegate { popup.Toggle(); });
+            openMenuItem = new Forms.ToolStripMenuItem("Show recent files", null, delegate { TogglePopup(); });
             menu.Items.Add(openMenuItem);
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Settings", null, delegate { ShowSettings(); });
@@ -168,6 +185,11 @@ namespace FilePickerTeleport
             settingsWindow.Activate();
         }
 
+        public void TogglePopup()
+        {
+            EnsurePopup().Toggle();
+        }
+
         public bool ApplyHotkey()
         {
             ReleaseHotkey();
@@ -183,7 +205,7 @@ namespace FilePickerTeleport
 
         private IntPtr OnMessage(IntPtr window, int message, IntPtr w, IntPtr l, ref bool handled)
         {
-            if (message == WmHotkey) { popup.Toggle(); handled = true; }
+            if (message == WmHotkey) { TogglePopup(); handled = true; }
             return IntPtr.Zero;
         }
 

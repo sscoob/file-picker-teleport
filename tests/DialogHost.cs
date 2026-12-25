@@ -67,6 +67,24 @@ namespace FilePickerTeleport
                     RestoreDirectory = true, ShowHelp = true, Title = "Teleport test" })
                     return dialog.ShowDialog() == DialogResult.Cancel ? 0 : 1;
             }
+            if (kind == "multi")
+            {
+                string[] want = path.Split('|');
+                using (var dialog = new OpenFileDialog { InitialDirectory = Path.GetDirectoryName(want[0]),
+                    Multiselect = true, RestoreDirectory = true, Title = "Teleport test" })
+                {
+                    if (dialog.ShowDialog() != DialogResult.OK) return 1;
+                    if (dialog.FileNames.Length != want.Length) return 2;
+                    for (int i = 0; i < want.Length; i++)
+                    {
+                        bool found = false;
+                        for (int j = 0; j < dialog.FileNames.Length; j++)
+                            if (String.Equals(dialog.FileNames[j], want[i], StringComparison.OrdinalIgnoreCase)) found = true;
+                        if (!found) return 3;
+                    }
+                    return 0;
+                }
+            }
             Guid cls = new Guid(kind == "save" ? "C0B4E2F3-BA21-4773-8DBA-335EC946EB8B" : "DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7");
             var picker = (IFileDialog)Activator.CreateInstance(Type.GetTypeFromCLSID(cls));
             uint options;

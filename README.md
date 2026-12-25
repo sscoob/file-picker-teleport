@@ -24,15 +24,18 @@ Windows may say "Windows protected your PC" because the exe is not code-signed. 
 | 1 to 5 | Pick that file |
 | Up, Down, Enter | Pick with the arrows |
 | Left, Right, PageUp, PageDown, Wheel | Browse more pages (up to 80 newest files) |
-| Type letters | Filter your 80 newest files (Backspace edits, Esc clears) |
-| All / Images / Videos / Docs | Filter by file type |
-| Space | Toggle Quick Preview for the selected file |
+| Type letters | Ranked fuzzy filter across filenames and folders (`Backspace` edits, `Esc` clears) |
+| All / Images / Videos / Docs / Match (`Ctrl + 1–5`) | Filter by file type or the active dialog's file-type filter |
+| Ctrl + Space / Ctrl + Click | Select multiple files to fill or copy together |
+| Drag a row | Drag file(s) straight out of the popup into any app or browser |
+| Space | Toggle Quick Preview (image + dimensions or text/code snippet) |
 | Ctrl + P | Pin or unpin the selected file to the top |
-| Ctrl + C | Copy the selected file and path |
-| Ctrl + Shift + C | Copy the selected file path only |
+| Ctrl + O | Open the selected file with its default app |
+| Ctrl + C | Copy the selected file(s) and path |
+| Ctrl + Shift + C | Copy the selected file path(s) only |
 | Ctrl + E | Reveal the selected file in Explorer |
 | Click | Pick with the mouse (or click Pin / Copy / Reveal on the selected row) |
-| Esc | Close preview, clear filter, reset type, or close the list |
+| Esc | Close preview, clear selection or filter, reset type, or close |
 
 ## Where files come from
 

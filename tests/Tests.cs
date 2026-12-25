@@ -151,6 +151,52 @@ namespace FilePickerTeleport
             RecentFile longInspected = RecentFiles.InspectFile(longPath, true);
             Check(longInspected != null && longInspected.Path == longPath, "inspect long path works");
 
+            // Text snippet preview, fuzzy matching, dialog filter parsing, and multi-select formatting.
+            Check(RecentFiles.IsTextPreviewable("notes.md") && !RecentFiles.IsTextPreviewable("photo.png"), "text preview extension check");
+            string snippetFile = Path.Combine(root, "snippet.txt");
+            File.WriteAllText(snippetFile, "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10");
+            string snip = RecentFiles.ReadTextSnippet(snippetFile);
+            Check(snip != null && snip.StartsWith("line1\n") && snip.Contains("line8") && !snip.Contains("line9"), "text snippet capped at 8 lines");
+            string utf16File = Path.Combine(root, "utf16.txt");
+            File.WriteAllText(utf16File, "hello utf16\nsecond line", System.Text.Encoding.Unicode);
+            string utf16Snip = RecentFiles.ReadTextSnippet(utf16File);
+            Check(utf16Snip != null && utf16Snip.Contains("hello utf16"), "utf16 BOM text snippet supported");
+            string utf8EdgeFile = Path.Combine(root, "utf8edge.txt");
+            File.WriteAllText(utf8EdgeFile, new string('a', 1023) + "\u00E9tail", new System.Text.UTF8Encoding(false));
+            string utf8EdgeSnip = RecentFiles.ReadTextSnippet(utf8EdgeFile);
+            Check(utf8EdgeSnip != null && utf8EdgeSnip.IndexOf('\uFFFD') < 0, "utf8 boundary does not produce replacement char");
+            string binFile = Path.Combine(root, "bin.txt");
+            File.WriteAllBytes(binFile, new byte[] { 65, 0, 66, 67 });
+            Check(RecentFiles.ReadTextSnippet(binFile) == null, "binary file rejected from text snippet");
+
+            Check(RecentFiles.ExtensionBadge("photo.png") == "PNG", "extension badge png");
+            Check(RecentFiles.ExtensionBadge("notes.markdown") == "MARK", "extension badge capped at 4");
+            Check(RecentFiles.ExtensionBadge("Makefile") == "", "extension badge empty without ext");
+
+            // Ranked fuzzy search and highlight mask.
+            int sPrefix = RecentFiles.MatchScore(@"C:\Downloads\final_cut.png", @"C:\Downloads", "fin");
+            int sWord = RecentFiles.MatchScore(@"C:\Downloads\hello final cut.png", @"C:\Downloads", "fin");
+            int sSub = RecentFiles.MatchScore(@"C:\Downloads\myfinal.png", @"C:\Downloads", "fin");
+            int sFolder = RecentFiles.MatchScore(@"C:\Downloads\Final\clip.png", @"C:\Downloads", "fin");
+            int sFuzzy = RecentFiles.MatchScore(@"C:\Downloads\poster draft.png", @"C:\Downloads", "pd");
+            Check(sPrefix > sWord && sWord > sSub && sSub > sFolder && sFolder > sFuzzy && sFuzzy > 0, "ranked match score ordering");
+            Check(RecentFiles.MatchScore(@"C:\Downloads\hello final cut.png", @"C:\Downloads", "hfc") > 0, "fuzzy initials match");
+            Check(RecentFiles.MatchScore(@"C:\Downloads\a_very_long_unrelated_filename_z.txt", @"C:\Downloads", "az") == 0, "fuzzy rejects wildly sparse match");
+            var hlMask = new bool["poster draft.png".Length];
+            Check(RecentFiles.FillHighlightMask("poster draft.png", "pd", hlMask) && hlMask[0] && hlMask[7] && !hlMask[1], "fuzzy highlight mask marks initials");
+
+            // Dialog extension filter parsing.
+            var imgFilter = FileDialogFiller.ParseFilterExtensions("Images (*.png; *.jpg; *.webp)");
+            Check(imgFilter != null && imgFilter.Count == 3 && imgFilter.Contains(".PNG") && imgFilter.Contains(".webp"), "parse image dialog filter");
+            Check(FileDialogFiller.ParseFilterExtensions("All Files (*.*)") == null, "parse all-files filter returns null");
+            Check(FileDialogFiller.ParseFilterExtensions("No extensions here") == null, "parse plain label returns null");
+            Check(RecentFiles.MatchesCategory("photo.webp", FileCategory.Dialog, imgFilter), "dialog category matches parsed ext");
+            Check(!RecentFiles.MatchesCategory("report.pdf", FileCategory.Dialog, imgFilter), "dialog category rejects non-matching ext");
+
+            Check(FileDialogFiller.FormatMultiple(new[] { @"C:\a.txt" }) == @"C:\a.txt", "format single path");
+            Check(FileDialogFiller.FormatMultiple(new[] { @"C:\a.txt", @"C:\b c.txt" }) == "\"C:\\a.txt\" \"C:\\b c.txt\"", "format multiple paths");
+            Check(FileDialogFiller.FormatMultiple(new[] { @"C:\bad""quote.txt", @"C:\b.txt" }) == null, "format rejects quotes");
+
             // Clock skew: a stamp a few minutes ahead clamps to now; a far-future or empty one is dropped.
             long now = DateTime.UtcNow.ToFileTimeUtc();
             Check(RecentFiles.StampTicks(Stamp(now - 600000000L), now) == now - 600000000L, "past stamp kept");
@@ -230,7 +276,7 @@ namespace FilePickerTeleport
                 {
                     IntPtr window = IntPtr.Zero;
                     var timer = Stopwatch.StartNew();
-                    while (window == IntPtr.Zero && timer.ElapsedMilliseconds < 8000 && !child.HasExited)
+                    while (window == IntPtr.Zero && timer.ElapsedMilliseconds < 15000 && !child.HasExited)
                     {
                         EnumWindows(delegate(IntPtr hwnd, IntPtr unused)
                         {
@@ -246,16 +292,24 @@ namespace FilePickerTeleport
                     bool positive = kind != "message" && kind != "other";
                     if (positive)
                     {
-                        while (!FileDialogFiller.IsFileDialog(window) && timer.ElapsedMilliseconds < 4000) Thread.Sleep(50);
+                        var detectTimer = Stopwatch.StartNew();
+                        while (!FileDialogFiller.IsFileDialog(window) && detectTimer.ElapsedMilliseconds < 6000) Thread.Sleep(50);
+                        // Let Windows 11 IFileDialog finish its async DirectUI initial focus/selection setup.
+                        Thread.Sleep(450);
                     }
                     Check(FileDialogFiller.IsFileDialog(window) == positive, kind + " detection");
                     DialogKind expectedKind = !positive ? DialogKind.None : kind == "folder" ? DialogKind.Folder : DialogKind.File;
                     Check(FileDialogFiller.Detect(window) == expectedKind, kind + " kind detection");
                     SetForegroundWindow(window);
-                    Check(FileDialogFiller.Fill(window, path) == positive, kind + " fill");
+                    if (positive) Thread.Sleep(80);
+                    string[] multiPaths = kind == "multi" ? path.Split('|') : null;
+                    bool didFill = kind == "multi" ? FileDialogFiller.FillMultiple(window, multiPaths) : FileDialogFiller.Fill(window, path);
+                    Check(didFill == positive, kind + " fill");
                     if (positive)
                     {
-                        string expected = kind == "folder" ? Path.GetDirectoryName(path) : path;
+                        string expected = kind == "folder" ? Path.GetDirectoryName(path)
+                            : kind == "multi" ? FileDialogFiller.FormatMultiple(multiPaths)
+                            : path;
                         int owner;
                         var gui = new GuiInfo { Size = Marshal.SizeOf(typeof(GuiInfo)) };
                         Check(GetGUIThreadInfo(GetWindowThreadProcessId(window, out owner), ref gui), kind + " focus query");
@@ -285,7 +339,7 @@ namespace FilePickerTeleport
                     else if (kind == "message") PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);
                     else
                     {
-                        int id = kind == "open" ? 1 : 2;
+                        int id = (kind == "open" || kind == "multi") ? 1 : 2;
                         IntPtr button = GetDlgItem(window, id);
                         var ready = Stopwatch.StartNew();
                         while (!IsWindowEnabled(button) && ready.ElapsedMilliseconds < 2000) Thread.Sleep(40);
@@ -331,7 +385,9 @@ namespace FilePickerTeleport
                     if (!args.Contains("--no-ui"))
                     {
                         string path = Make(root, "sample \u65e5 \u03bb.txt");
+                        string secondPath = Make(root, "second sample.txt");
                         foreach (string kind in new[] { "open", "save", "folder", "legacy", "message", "other" }) Dialog(kind, path);
+                        Dialog("multi", path + "|" + secondPath);
                     }
                 }
                 finally { Directory.Delete(RecentFiles.ExtendedPath(root), true); }

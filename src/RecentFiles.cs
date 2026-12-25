@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 
 namespace FilePickerTeleport
 {
-    internal enum FileCategory { All, Images, Videos, Docs }
+    internal enum FileCategory { All, Images, Videos, Docs, Dialog }
 
     internal sealed class RecentFile
     {
@@ -60,8 +60,85 @@ namespace FilePickerTeleport
         { ".mp4", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".m4v", ".flv", ".mpeg", ".mpg", ".3gp" };
         private static readonly HashSet<string> DocExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".csv", ".rtf", ".odt", ".ods", ".odp", ".json", ".xml" };
+        private static readonly HashSet<string> TextPreviewExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { ".txt", ".md", ".json", ".csv", ".xml", ".log", ".ini", ".cfg", ".yml", ".yaml", ".toml", ".cs", ".js", ".ts", ".py", ".ps1", ".html", ".css", ".sql", ".sh", ".bat" };
+
+        internal static bool IsTextPreviewable(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            string ext = Path.GetExtension(path);
+            return !string.IsNullOrEmpty(ext) && TextPreviewExts.Contains(ext);
+        }
+
+        // Reads a short text snippet for Quick Preview; handles UTF-8 boundaries & UTF-16 BOM, skips cloud/binary files.
+        internal static string ReadTextSnippet(string path)
+        {
+            if (!IsTextPreviewable(path)) return null;
+            try
+            {
+                string extPath = ExtendedPath(path);
+                const int offline = 0x1000, recallOnOpen = 0x40000, recallOnRead = 0x400000;
+                if (((int)File.GetAttributes(extPath) & (offline | recallOnOpen | recallOnRead)) != 0) return null;
+                byte[] buf = new byte[1024];
+                int read;
+                using (var fs = new FileStream(extPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    read = fs.Read(buf, 0, buf.Length);
+                if (read <= 0) return null;
+                string text;
+                if (read >= 2 && buf[0] == 0xFF && buf[1] == 0xFE)
+                {
+                    int len = (read - 2) & ~1;
+                    text = System.Text.Encoding.Unicode.GetString(buf, 2, len);
+                }
+                else if (read >= 2 && buf[0] == 0xFE && buf[1] == 0xFF)
+                {
+                    int len = (read - 2) & ~1;
+                    text = System.Text.Encoding.BigEndianUnicode.GetString(buf, 2, len);
+                }
+                else
+                {
+                    for (int i = 0; i < read; i++)
+                        if (buf[i] == 0) return null; // binary
+                    int valid = read;
+                    if (read == buf.Length)
+                    {
+                        // Avoid splitting a multi-byte UTF-8 character at the buffer boundary.
+                        int back = 0;
+                        while (valid > 0 && back < 4 && (buf[valid - 1] & 0xC0) == 0x80) { valid--; back++; }
+                        if (valid > 0 && (buf[valid - 1] & 0x80) != 0)
+                        {
+                            byte lead = buf[valid - 1];
+                            int expected = (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 1;
+                            if (back + 1 < expected) valid--;
+                            else valid = read;
+                        }
+                    }
+                    text = System.Text.Encoding.UTF8.GetString(buf, 0, valid);
+                }
+                text = text.TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+                if (text.Length == 0) return null;
+                string[] lines = text.Split('\n');
+                int take = Math.Min(lines.Length, 8);
+                return string.Join("\n", lines, 0, take);
+            }
+            catch (Exception) { return null; }
+        }
+
+        internal static string ExtensionBadge(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return "";
+            string ext = Path.GetExtension(path);
+            if (string.IsNullOrEmpty(ext) || ext.Length < 2) return "";
+            ext = ext.Substring(1).ToUpperInvariant();
+            return ext.Length <= 4 ? ext : ext.Substring(0, 4);
+        }
 
         internal static bool MatchesCategory(string path, FileCategory category)
+        {
+            return MatchesCategory(path, category, null);
+        }
+
+        internal static bool MatchesCategory(string path, FileCategory category, HashSet<string> dialogExts)
         {
             if (category == FileCategory.All) return true;
             if (string.IsNullOrEmpty(path)) return false;
@@ -70,6 +147,7 @@ namespace FilePickerTeleport
             if (category == FileCategory.Images) return ImageExts.Contains(ext);
             if (category == FileCategory.Videos) return VideoExts.Contains(ext);
             if (category == FileCategory.Docs) return DocExts.Contains(ext);
+            if (category == FileCategory.Dialog) return dialogExts != null && dialogExts.Contains(ext);
             return true;
         }
 
@@ -176,14 +254,87 @@ namespace FilePickerTeleport
             return leaf;
         }
 
+        private static bool IsBoundary(string text, int index)
+        {
+            if (index <= 0) return true;
+            char prev = text[index - 1], cur = text[index];
+            if (prev == ' ' || prev == '-' || prev == '_' || prev == '.' || prev == '\\' || prev == '/' || prev == '(' || prev == '[') return true;
+            return char.IsLower(prev) && char.IsUpper(cur);
+        }
+
+        // Tight fuzzy subsequence match (prefers word/camelCase starts; rejects wildly sparse matches).
+        internal static bool TryFuzzyMatch(string text, string token, bool[] mask)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(token) || token.Length < 2 || token.Length > text.Length) return false;
+            int[] picks = new int[token.Length];
+            // Pass 1: prefer word-boundary or consecutive matches without huge jumps.
+            int ti = 0;
+            for (int i = 0; i < text.Length && ti < token.Length; i++)
+            {
+                if (char.ToUpperInvariant(text[i]) != char.ToUpperInvariant(token[ti])) continue;
+                bool good = IsBoundary(text, i) || (ti > 0 && i == picks[ti - 1] + 1);
+                if (good && (ti == 0 || i - picks[ti - 1] <= 18)) picks[ti++] = i;
+            }
+            if (ti < token.Length)
+            {
+                // Pass 2: greedy tight subsequence.
+                ti = 0;
+                for (int i = 0; i < text.Length && ti < token.Length; i++)
+                {
+                    if (char.ToUpperInvariant(text[i]) == char.ToUpperInvariant(token[ti]))
+                        picks[ti++] = i;
+                }
+                if (ti < token.Length) return false;
+                int span = picks[token.Length - 1] - picks[0] + 1;
+                if (span > token.Length * 3 + 6) return false;
+            }
+            if (mask != null)
+            {
+                for (int k = 0; k < picks.Length; k++)
+                    if (picks[k] < mask.Length) mask[picks[k]] = true;
+            }
+            return true;
+        }
+
+        internal static bool FillHighlightMask(string text, string query, bool[] mask)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrWhiteSpace(query) || mask == null || mask.Length < text.Length) return false;
+            string[] tokens = query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            bool any = false;
+            for (int t = 0; t < tokens.Length; t++)
+            {
+                string tok = tokens[t];
+                int pos = 0;
+                bool literalHit = false;
+                while (pos < text.Length)
+                {
+                    int hit = text.IndexOf(tok, pos, StringComparison.OrdinalIgnoreCase);
+                    if (hit < 0) break;
+                    literalHit = true;
+                    any = true;
+                    for (int k = hit; k < hit + tok.Length && k < mask.Length; k++) mask[k] = true;
+                    pos = hit + tok.Length;
+                }
+                if (!literalHit && tok.Length >= 2 && TryFuzzyMatch(text, tok, mask))
+                    any = true;
+            }
+            return any;
+        }
+
         internal static bool MatchesQuery(string path, string query)
         {
-            return MatchesQuery(path, null, query);
+            return MatchScore(path, null, query) > 0;
         }
 
         internal static bool MatchesQuery(string path, string root, string query)
         {
-            if (string.IsNullOrWhiteSpace(query)) return true;
+            return MatchScore(path, root, query) > 0;
+        }
+
+        // Higher score = stronger match (prefix > word-start > substring > folder > fuzzy initials). 0 = no match.
+        internal static int MatchScore(string path, string root, string query)
+        {
+            if (string.IsNullOrWhiteSpace(query)) return 1;
             string name = Path.GetFileName(path) ?? "";
             string dir = Path.GetDirectoryName(path) ?? "";
             string scope = "";
@@ -207,14 +358,19 @@ namespace FilePickerTeleport
                     scope = parentLeaf + "\\" + scope;
             }
             string[] tokens = query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            int total = 0;
             for (int i = 0; i < tokens.Length; i++)
             {
                 string t = tokens[i];
-                if (name.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0 &&
-                    scope.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                    return false;
+                int nameHit = name.IndexOf(t, StringComparison.OrdinalIgnoreCase);
+                if (nameHit == 0) total += 100;
+                else if (nameHit > 0 && IsBoundary(name, nameHit)) total += 80;
+                else if (nameHit > 0) total += 60;
+                else if (scope.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0) total += 40;
+                else if (t.Length >= 2 && TryFuzzyMatch(name, t, null)) total += 20;
+                else return 0;
             }
-            return true;
+            return total;
         }
 
         internal static string FormatSize(long bytes)
@@ -245,6 +401,8 @@ namespace FilePickerTeleport
             long localCutoff = Interlocked.Read(ref sharedCutoff);
             while (queue.Count > 0 && !cancel.IsCancellationRequested && Stopwatch.GetTimestamp() < deadline)
             {
+                long sharedNow = Interlocked.Read(ref sharedCutoff);
+                if (sharedNow > localCutoff) localCutoff = sharedNow;
                 var dir = queue.Dequeue();
                 string prefix = dir.Key.EndsWith("\\", StringComparison.Ordinal) ? dir.Key : dir.Key + "\\";
                 string native = ExtendedPath(prefix);
