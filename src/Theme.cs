@@ -45,6 +45,7 @@ namespace FilePickerTeleport
         <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#262626'/><Setter TargetName='B' Property='BorderBrush' Value='#4A4A4A'/></Trigger>
         <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#141414'/></Trigger>
         <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#FF5C1A'/></Trigger>
+        <Trigger Property='Tag' Value='Recording'><Setter TargetName='B' Property='Background' Value='#231209'/><Setter TargetName='B' Property='BorderBrush' Value='#FF5C1A'/><Setter Property='Foreground' Value='#FF9C70'/></Trigger>
         <Trigger Property='IsEnabled' Value='False'><Setter TargetName='B' Property='Opacity' Value='0.38'/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
@@ -296,8 +297,9 @@ namespace FilePickerTeleport
         <Border x:Name='FilterBadge' Background='#231209' BorderBrush='#FF5C1A' BorderThickness='1' CornerRadius='6' Padding='8,2.5,5,2.5' Margin='6,0,0,0' Visibility='Collapsed' VerticalAlignment='Center'>
           <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
             <Path Data='M 4,0 A 4,4 0 1 0 4,8 A 4,4 0 1 0 4,0 M 7,7 L 9.8,9.8' Stroke='#FF5C1A' StrokeThickness='1.35' StrokeEndLineCap='Round' VerticalAlignment='Center' Margin='0,0,6,0'/>
-            <TextBlock x:Name='FilterText' FontSize='11.5' FontWeight='Medium' Foreground='White' VerticalAlignment='Center' MaxWidth='118' TextTrimming='CharacterEllipsis'/>
-            <Button x:Name='ClearFilter' Focusable='False' Cursor='Hand' Margin='6,0,0,0' VerticalAlignment='Center' ToolTip='Clear filter (Esc)'>
+            <TextBlock x:Name='FilterText' FontSize='11.5' FontWeight='Medium' Foreground='White' VerticalAlignment='Center' MaxWidth='132' TextTrimming='CharacterEllipsis'/>
+            <Border Width='1.5' Height='11' CornerRadius='0.75' Background='#FF5C1A' Margin='2.5,0,0,0' VerticalAlignment='Center'/>
+            <Button x:Name='ClearFilter' Focusable='False' Cursor='Hand' Margin='5,0,0,0' VerticalAlignment='Center' ToolTip='Clear filter (Esc)'>
               <Button.Template><ControlTemplate TargetType='Button'>
                 <Border x:Name='CB' Background='Transparent' CornerRadius='3' Padding='3,0'>
                   <TextBlock x:Name='CT' Text='&#x2715;' FontSize='10' Foreground='#B0B0B0'/>
@@ -309,7 +311,7 @@ namespace FilePickerTeleport
             </Button>
           </StackPanel>
         </Border>
-        <Border x:Name='SearchHint' Background='#131313' BorderBrush='#222222' BorderThickness='1' CornerRadius='6' Padding='8,3' VerticalAlignment='Center'>
+        <Border x:Name='SearchHint' Background='#131313' BorderBrush='#222222' BorderThickness='1' CornerRadius='6' Padding='8,3' VerticalAlignment='Center' ToolTip='Just start typing anywhere to fuzzy-filter files or folders'>
           <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
             <Path Data='M 3.8,0 A 3.8,3.8 0 1 0 3.8,7.6 A 3.8,3.8 0 1 0 3.8,0 M 6.6,6.6 L 9.2,9.2' Stroke='#5A5A5A' StrokeThickness='1.3' StrokeEndLineCap='Round' VerticalAlignment='Center' Margin='0,0,6,0'/>
             <TextBlock Text='Type to filter' FontSize='11' Foreground='#666666' VerticalAlignment='Center'/>
@@ -339,6 +341,7 @@ namespace FilePickerTeleport
             </Border>
             <TextBlock Text='Clipboard image' FontSize='12.5' FontWeight='SemiBold' Foreground='#F5F5F5' VerticalAlignment='Center'/>
             <TextBlock x:Name='ClipDims' FontSize='11.5' Foreground='#FF8A54' Margin='8,0,0,0' VerticalAlignment='Center'/>
+            <TextBlock x:Name='ClipDest' FontSize='11' Foreground='#9B8074' Margin='6,0,0,0' VerticalAlignment='Center' MaxWidth='120' TextTrimming='CharacterEllipsis'/>
           </StackPanel>
         </DockPanel>
       </Border>
@@ -347,27 +350,79 @@ namespace FilePickerTeleport
       </ControlTemplate.Triggers>
     </ControlTemplate></Button.Template>
   </Button>
-  <Border DockPanel.Dock='Bottom' Background='#0E0E0E' BorderBrush='#1D1D1D' BorderThickness='0,1,0,0' CornerRadius='0,0,13,13' Padding='14,9'>
+  <Border DockPanel.Dock='Bottom' Background='#0E0E0E' BorderBrush='#1D1D1D' BorderThickness='0,1,0,0' CornerRadius='0,0,13,13' Padding='12,9'>
     <DockPanel>
-      <StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Center'>
-        <Border Style='{StaticResource Keycap}'><TextBlock Text='Esc' FontSize='10.5' Foreground='#C8C8C8'/></Border>
-        <TextBlock x:Name='FooterEsc' Text='close' FontSize='11' Foreground='#787878' Margin='5,0,0,0' VerticalAlignment='Center'/>
+      <StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Center' Margin='8,0,0,0'>
+        <Border Style='{StaticResource Keycap}'><TextBlock Text='Esc' FontSize='10' Foreground='#C8C8C8'/></Border>
+        <TextBlock x:Name='FooterEsc' Text='close' FontSize='11' Foreground='#787878' Margin='4,0,0,0' VerticalAlignment='Center'/>
       </StackPanel>
       <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
-        <Border Style='{StaticResource Keycap}'><TextBlock x:Name='FooterActionKey' Text='1&#x2013;5' FontSize='10.5' Foreground='#C8C8C8'/></Border>
-        <TextBlock x:Name='FooterAction' Text='fill' FontSize='11' Foreground='#787878' Margin='5,0,10,0' VerticalAlignment='Center'/>
-        <Border Style='{StaticResource Keycap}'><TextBlock Text='Space' FontSize='10.5' Foreground='#C8C8C8'/></Border>
-        <TextBlock Text='preview' FontSize='11' Foreground='#787878' Margin='5,0,10,0' VerticalAlignment='Center'/>
-        <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+Space' FontSize='10.5' Foreground='#C8C8C8'/></Border>
-        <TextBlock Text='multi' FontSize='11' Foreground='#787878' Margin='5,0,10,0' VerticalAlignment='Center'/>
-        <StackPanel x:Name='FooterCopyHint' Orientation='Horizontal' VerticalAlignment='Center'>
-          <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+C' FontSize='10.5' Foreground='#C8C8C8'/></Border>
-          <TextBlock Text='copy' FontSize='11' Foreground='#787878' Margin='5,0,10,0' VerticalAlignment='Center'/>
+        <Border Style='{StaticResource Keycap}'><TextBlock x:Name='FooterActionKey' Text='1&#x2013;5' FontSize='10' Foreground='#C8C8C8'/></Border>
+        <TextBlock x:Name='FooterAction' Text='fill' FontSize='11' Foreground='#787878' Margin='4,0,8,0' VerticalAlignment='Center'/>
+        <Border Style='{StaticResource Keycap}'><TextBlock Text='Space' FontSize='10' Foreground='#C8C8C8'/></Border>
+        <TextBlock Text='preview' FontSize='11' Foreground='#787878' Margin='4,0,8,0' VerticalAlignment='Center'/>
+        <StackPanel x:Name='FooterMultiHint' Orientation='Horizontal' VerticalAlignment='Center'>
+          <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+Space' FontSize='10' Foreground='#C8C8C8'/></Border>
+          <TextBlock Text='multi' FontSize='11' Foreground='#787878' Margin='4,0,8,0' VerticalAlignment='Center'/>
         </StackPanel>
-        <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+E' FontSize='10.5' Foreground='#C8C8C8'/></Border>
-        <TextBlock Text='reveal' FontSize='11' Foreground='#787878' Margin='5,0,0,0' VerticalAlignment='Center'/>
+        <StackPanel x:Name='FooterCopyHint' Orientation='Horizontal' VerticalAlignment='Center'>
+          <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+C' FontSize='10' Foreground='#C8C8C8'/></Border>
+          <TextBlock Text='copy' FontSize='11' Foreground='#787878' Margin='4,0,8,0' VerticalAlignment='Center'/>
+        </StackPanel>
+        <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+E' FontSize='10' Foreground='#C8C8C8'/></Border>
+        <TextBlock Text='reveal' FontSize='11' Foreground='#787878' Margin='4,0,0,0' VerticalAlignment='Center'/>
       </StackPanel>
     </DockPanel>
+  </Border>
+  <Border x:Name='HelpPane' DockPanel.Dock='Bottom' Visibility='Collapsed' Background='#111111' BorderBrush='#2A2A2A' BorderThickness='1' CornerRadius='10' Margin='10,2,10,8' Padding='14,10'>
+    <StackPanel>
+      <DockPanel Margin='0,0,0,8'>
+        <TextBlock DockPanel.Dock='Right' Text='F1 / Esc closes' FontSize='10.5' Foreground='#666666' VerticalAlignment='Center'/>
+        <TextBlock Text='Keyboard shortcuts' FontSize='12.5' FontWeight='SemiBold' Foreground='#F5F5F5' VerticalAlignment='Center'/>
+      </DockPanel>
+      <UniformGrid Columns='2'>
+        <StackPanel Orientation='Horizontal' Margin='0,2.5,6,2.5'>
+          <Border Style='{StaticResource Keycap}' MinWidth='68'><TextBlock Text='Space' FontSize='10' Foreground='#E0E0E0' HorizontalAlignment='Center'/></Border>
+          <TextBlock Text='Quick Preview (img, text, zip)' FontSize='11' Foreground='#9A9A9A' Margin='8,0,0,0' VerticalAlignment='Center'/>
+        </StackPanel>
+        <StackPanel Orientation='Horizontal' Margin='6,2.5,0,2.5'>
+          <Border Style='{StaticResource Keycap}' MinWidth='68'><TextBlock Text='Ctrl+1&#x2013;5' FontSize='10' Foreground='#E0E0E0' HorizontalAlignment='Center'/></Border>
+          <TextBlock Text='Filter by type / match' FontSize='11' Foreground='#9A9A9A' Margin='8,0,0,0' VerticalAlignment='Center'/>
+        </StackPanel>
+        <StackPanel Orientation='Horizontal' Margin='0,2.5,6,2.5'>
+          <Border Style='{StaticResource Keycap}' MinWidth='68'><TextBlock Text='Ctrl+Space' FontSize='10' Foreground='#E0E0E0' HorizontalAlignment='Center'/></Border>
+          <TextBlock Text='Multi-select files' FontSize='11' Foreground='#9A9A9A' Margin='8,0,0,0' VerticalAlignment='Center'/>
+        </StackPanel>
+        <StackPanel Orientation='Horizontal' Margin='6,2.5,0,2.5'>
+          <Border Style='{StaticResource Keycap}' MinWidth='68'><TextBlock Text='Ctrl+V' FontSize='10' Foreground='#E0E0E0' HorizontalAlignment='Center'/></Border>
+          <TextBlock Text='Save clipboard PNG' FontSize='11' Foreground='#9A9A9A' Margin='8,0,0,0' VerticalAlignment='Center'/>
+        </StackPanel>
+        <StackPanel Orientation='Horizontal' Margin='0,2.5,6,2.5'>
+          <Border Style='{StaticResource Keycap}' MinWidth='68'><TextBlock Text='Shift+Enter' FontSize='10' Foreground='#E0E0E0' HorizontalAlignment='Center'/></Border>
+          <TextBlock Text='Teleport / copy folder' FontSize='11' Foreground='#9A9A9A' Margin='8,0,0,0' VerticalAlignment='Center'/>
+        </StackPanel>
+        <StackPanel Orientation='Horizontal' Margin='6,2.5,0,2.5'>
+          <Border Style='{StaticResource Keycap}' MinWidth='68'><TextBlock Text='Ctrl+Shift+C' FontSize='10' Foreground='#E0E0E0' HorizontalAlignment='Center'/></Border>
+          <TextBlock Text='Copy path(s) only' FontSize='11' Foreground='#9A9A9A' Margin='8,0,0,0' VerticalAlignment='Center'/>
+        </StackPanel>
+        <StackPanel Orientation='Horizontal' Margin='0,2.5,6,2.5'>
+          <Border Style='{StaticResource Keycap}' MinWidth='68'><TextBlock Text='Ctrl+P' FontSize='10' Foreground='#E0E0E0' HorizontalAlignment='Center'/></Border>
+          <TextBlock Text='Pin or unpin to top' FontSize='11' Foreground='#9A9A9A' Margin='8,0,0,0' VerticalAlignment='Center'/>
+        </StackPanel>
+        <StackPanel Orientation='Horizontal' Margin='6,2.5,0,2.5'>
+          <Border Style='{StaticResource Keycap}' MinWidth='68'><TextBlock Text='F5 / Ctrl+R' FontSize='10' Foreground='#E0E0E0' HorizontalAlignment='Center'/></Border>
+          <TextBlock Text='Rescan folders now' FontSize='11' Foreground='#9A9A9A' Margin='8,0,0,0' VerticalAlignment='Center'/>
+        </StackPanel>
+        <StackPanel Orientation='Horizontal' Margin='0,2.5,6,2.5'>
+          <Border Style='{StaticResource Keycap}' MinWidth='68'><TextBlock Text='Ctrl+O' FontSize='10' Foreground='#E0E0E0' HorizontalAlignment='Center'/></Border>
+          <TextBlock Text='Open with default app' FontSize='11' Foreground='#9A9A9A' Margin='8,0,0,0' VerticalAlignment='Center'/>
+        </StackPanel>
+        <StackPanel Orientation='Horizontal' Margin='6,2.5,0,2.5'>
+          <Border Style='{StaticResource Keycap}' MinWidth='68'><TextBlock Text='Drag row' FontSize='10' Foreground='#E0E0E0' HorizontalAlignment='Center'/></Border>
+          <TextBlock Text='Drop into any app' FontSize='11' Foreground='#9A9A9A' Margin='8,0,0,0' VerticalAlignment='Center'/>
+        </StackPanel>
+      </UniformGrid>
+    </StackPanel>
   </Border>
   <Border x:Name='PreviewPane' DockPanel.Dock='Bottom' Visibility='Collapsed' Background='#111111' BorderBrush='#2A2A2A' BorderThickness='1' CornerRadius='10' Margin='10,2,10,8' Padding='12'>
     <DockPanel>
@@ -378,7 +433,7 @@ namespace FilePickerTeleport
             <Border DockPanel.Dock='Top' Background='#141414' BorderBrush='#222222' BorderThickness='0,0,0,1' Padding='7,3'>
               <DockPanel>
                 <TextBlock x:Name='PreviewSnippetExt' DockPanel.Dock='Right' FontSize='9.5' FontWeight='SemiBold' Foreground='#FF5C1A' VerticalAlignment='Center'/>
-                <TextBlock Text='Snippet' FontSize='9.5' Foreground='#6C6C6C' VerticalAlignment='Center'/>
+                <TextBlock x:Name='PreviewSnippetTitle' Text='Snippet' FontSize='9.5' Foreground='#767676' VerticalAlignment='Center'/>
               </DockPanel>
             </Border>
             <TextBlock x:Name='PreviewSnippet' FontFamily='Consolas' FontSize='9.2' Foreground='#CFCFCF' TextWrapping='Wrap' TextTrimming='CharacterEllipsis' Padding='7,5'/>
@@ -387,16 +442,29 @@ namespace FilePickerTeleport
       </Border>
       <DockPanel VerticalAlignment='Stretch'>
         <DockPanel DockPanel.Dock='Bottom' Margin='0,8,0,0'>
-          <TextBlock DockPanel.Dock='Right' Text='Space / Esc closes' FontSize='10.5' Foreground='#666666' VerticalAlignment='Center'/>
+          <TextBlock DockPanel.Dock='Right' Text='Esc closes' FontSize='10.5' Foreground='#666666' VerticalAlignment='Center'/>
           <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
-            <Button x:Name='PreviewOpen' Style='{StaticResource CategoryChip}' Margin='0,0,6,0' ToolTip='Open with default app (Ctrl+O)'>Open</Button>
-            <Button x:Name='PreviewCopyPath' Style='{StaticResource CategoryChip}' Margin='0' ToolTip='Copy file path only (Ctrl+Shift+C)'>Copy path</Button>
+            <Button x:Name='PreviewOpen' Style='{StaticResource CategoryChip}' Margin='0,0,5,0' ToolTip='Open with default app (Ctrl+O)'>Open</Button>
+            <Button x:Name='PreviewCopyPath' Style='{StaticResource CategoryChip}' Margin='0,0,5,0' ToolTip='Copy file path only (Ctrl+Shift+C)'>Copy path</Button>
+            <Button x:Name='PreviewFolder' Style='{StaticResource CategoryChip}' Margin='0' ToolTip='Teleport or copy parent folder (Shift+Enter)'>Folder</Button>
           </StackPanel>
         </DockPanel>
         <StackPanel VerticalAlignment='Center'>
           <TextBlock x:Name='PreviewName' FontSize='14' FontWeight='SemiBold' Foreground='#F5F5F5' TextTrimming='CharacterEllipsis'/>
           <TextBlock x:Name='PreviewMeta' FontSize='11.5' Foreground='#FF5C1A' Margin='0,3,0,0' TextTrimming='CharacterEllipsis'/>
-          <TextBlock x:Name='PreviewPath' FontSize='11' Foreground='#8A8A8A' TextWrapping='Wrap' MaxHeight='42' TextTrimming='CharacterEllipsis' Margin='0,5,0,0' Cursor='Hand' ToolTip='Click to copy full path'/>
+          <Button x:Name='PreviewPathBtn' Focusable='False' Cursor='Hand' FocusVisualStyle='{x:Null}' HorizontalContentAlignment='Left' Margin='-4,4,0,0' ToolTip='Click to copy full path'>
+            <Button.Template><ControlTemplate TargetType='Button'>
+              <Border x:Name='PB' Background='Transparent' CornerRadius='5' Padding='4,2'>
+                <TextBlock x:Name='PreviewPath' Text='{TemplateBinding Content}' FontSize='11' Foreground='#8A8A8A' TextWrapping='Wrap' MaxHeight='38' TextTrimming='CharacterEllipsis'/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property='IsMouseOver' Value='True'>
+                  <Setter TargetName='PB' Property='Background' Value='#1C1C1C'/>
+                  <Setter TargetName='PreviewPath' Property='Foreground' Value='#D8D8D8'/>
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate></Button.Template>
+          </Button>
         </StackPanel>
       </DockPanel>
     </DockPanel>
@@ -446,12 +514,23 @@ namespace FilePickerTeleport
           </Border>
           <Border DockPanel.Dock='Left' Width='40' Height='40' CornerRadius='8' Background='#141414' BorderBrush='#262626' BorderThickness='1' Margin='0,0,12,0' VerticalAlignment='Center' ClipToBounds='True'>
             <Grid>
+              <Path Data='M 1,3.5 L 7,3.5 L 9.5,6 L 19,6 L 19,16.5 L 1,16.5 Z' Stroke='#FF5C1A' Fill='#26130A' StrokeThickness='1.4' StrokeLineJoin='Round' Width='20' Height='17' HorizontalAlignment='Center' VerticalAlignment='Center'>
+                <Path.Style>
+                  <Style TargetType='Path'>
+                    <Setter Property='Visibility' Value='Collapsed'/>
+                    <Style.Triggers>
+                      <DataTrigger Binding='{Binding IsFolderMode}' Value='True'><Setter Property='Visibility' Value='Visible'/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Path.Style>
+              </Path>
               <TextBlock Text='{Binding Ext}' FontFamily='Segoe UI' FontSize='9.5' FontWeight='Bold' Foreground='#5E5E5E' HorizontalAlignment='Center' VerticalAlignment='Center'>
                 <TextBlock.Style>
                   <Style TargetType='TextBlock'>
                     <Setter Property='Visibility' Value='Visible'/>
                     <Style.Triggers>
                       <DataTrigger Binding='{Binding HasThumb}' Value='True'><Setter Property='Visibility' Value='Collapsed'/></DataTrigger>
+                      <DataTrigger Binding='{Binding IsFolderMode}' Value='True'><Setter Property='Visibility' Value='Collapsed'/></DataTrigger>
                     </Style.Triggers>
                   </Style>
                 </TextBlock.Style>
@@ -522,10 +601,10 @@ namespace FilePickerTeleport
               <TextBlock Foreground='#F6F6F6' FontFamily='Segoe UI' FontSize='13.5' FontWeight='Medium' TextTrimming='CharacterEllipsis'
                          local:TextHighlight.Text='{Binding Name}' local:TextHighlight.Query='{Binding Query}'/>
             </DockPanel>
-            <DockPanel LastChildFill='False' Margin='0,2,0,0'>
-              <TextBlock FontFamily='Segoe UI' FontSize='11.5' Foreground='{StaticResource Soft}' MaxWidth='210' TextTrimming='CharacterEllipsis'
+            <DockPanel Margin='0,2,0,0'>
+              <TextBlock DockPanel.Dock='Left' FontFamily='Segoe UI' FontSize='11.5' Foreground='{StaticResource Soft}' MaxWidth='210' TextTrimming='CharacterEllipsis'
                          local:TextHighlight.Text='{Binding FolderLabel}' local:TextHighlight.Query='{Binding Query}'/>
-              <TextBlock Text='{Binding SizeLabel}' FontFamily='Segoe UI' FontSize='11.5' Foreground='#767676'/>
+              <TextBlock Text='{Binding SizeLabel}' FontFamily='Segoe UI' FontSize='11.5' Foreground='#767676' TextTrimming='CharacterEllipsis'/>
             </DockPanel>
           </StackPanel>
         </DockPanel>
@@ -602,7 +681,7 @@ namespace FilePickerTeleport
         <TextBlock x:Name='FolderCount' DockPanel.Dock='Right' Foreground='{StaticResource Muted}' FontSize='12' VerticalAlignment='Center'/>
         <TextBlock FontSize='14' FontWeight='SemiBold'>Folders to look in</TextBlock>
       </DockPanel>
-      <TextBlock Foreground='{StaticResource Soft}' FontSize='12' Margin='0,2,0,9'>Add, remove, drag folders here, or double-click one to open it.</TextBlock>
+      <TextBlock Foreground='{StaticResource Soft}' FontSize='12' Margin='0,2,0,9'>Add, remove, drag folders here, Alt+Up/Down to reorder, or double-click to open.</TextBlock>
       <Border x:Name='FolderDropZone' Background='#0C0C0C' BorderBrush='#262626' BorderThickness='1' CornerRadius='8' Padding='4' AllowDrop='True'>
         <ListBox x:Name='Folders' Height='164' ScrollViewer.HorizontalScrollBarVisibility='Disabled' AutomationProperties.Name='Folders to look in'>
           <ListBox.ItemTemplate><DataTemplate>
@@ -682,21 +761,23 @@ namespace FilePickerTeleport
     <StackPanel>
       <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
         <Border Style='{StaticResource Keycap}'><TextBlock Text='Space' FontSize='10' Foreground='#CCCCCC'/></Border>
-        <TextBlock Text='preview' FontSize='11' Foreground='#7A7A7A' Margin='5,0,11,0' VerticalAlignment='Center'/>
+        <TextBlock Text='preview' FontSize='11' Foreground='#7A7A7A' Margin='5,0,10,0' VerticalAlignment='Center'/>
         <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+Space' FontSize='10' Foreground='#CCCCCC'/></Border>
-        <TextBlock Text='multi-select' FontSize='11' Foreground='#7A7A7A' Margin='5,0,11,0' VerticalAlignment='Center'/>
+        <TextBlock Text='multi' FontSize='11' Foreground='#7A7A7A' Margin='5,0,10,0' VerticalAlignment='Center'/>
+        <Border Style='{StaticResource Keycap}'><TextBlock Text='Shift+Enter' FontSize='10' Foreground='#CCCCCC'/></Border>
+        <TextBlock Text='folder' FontSize='11' Foreground='#7A7A7A' Margin='5,0,10,0' VerticalAlignment='Center'/>
         <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+P' FontSize='10' Foreground='#CCCCCC'/></Border>
-        <TextBlock Text='pin' FontSize='11' Foreground='#7A7A7A' Margin='5,0,11,0' VerticalAlignment='Center'/>
-        <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+O' FontSize='10' Foreground='#CCCCCC'/></Border>
-        <TextBlock Text='open' FontSize='11' Foreground='#7A7A7A' Margin='5,0,0,0' VerticalAlignment='Center'/>
+        <TextBlock Text='pin' FontSize='11' Foreground='#7A7A7A' Margin='5,0,0,0' VerticalAlignment='Center'/>
       </StackPanel>
       <StackPanel Orientation='Horizontal' VerticalAlignment='Center' Margin='0,6,0,0'>
+        <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+V' FontSize='10' Foreground='#CCCCCC'/></Border>
+        <TextBlock Text='clipboard PNG' FontSize='11' Foreground='#7A7A7A' Margin='5,0,10,0' VerticalAlignment='Center'/>
         <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+1&#x2013;5' FontSize='10' Foreground='#CCCCCC'/></Border>
-        <TextBlock Text='file types' FontSize='11' Foreground='#7A7A7A' Margin='5,0,11,0' VerticalAlignment='Center'/>
-        <Border Style='{StaticResource Keycap}'><TextBlock Text='Ctrl+Shift+C' FontSize='10' Foreground='#CCCCCC'/></Border>
-        <TextBlock Text='copy path' FontSize='11' Foreground='#7A7A7A' Margin='5,0,11,0' VerticalAlignment='Center'/>
+        <TextBlock Text='types' FontSize='11' Foreground='#7A7A7A' Margin='5,0,10,0' VerticalAlignment='Center'/>
         <Border Style='{StaticResource Keycap}'><TextBlock Text='Drag row' FontSize='10' Foreground='#CCCCCC'/></Border>
-        <TextBlock Text='drop anywhere' FontSize='11' Foreground='#7A7A7A' Margin='5,0,0,0' VerticalAlignment='Center'/>
+        <TextBlock Text='drop' FontSize='11' Foreground='#7A7A7A' Margin='5,0,10,0' VerticalAlignment='Center'/>
+        <Border Style='{StaticResource Keycap}'><TextBlock Text='F1' FontSize='10' Foreground='#CCCCCC'/></Border>
+        <TextBlock Text='all keys' FontSize='11' Foreground='#7A7A7A' Margin='5,0,0,0' VerticalAlignment='Center'/>
       </StackPanel>
     </StackPanel>
   </Border>

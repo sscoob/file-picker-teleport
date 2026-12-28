@@ -4,7 +4,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -61,7 +63,18 @@ namespace FilePickerTeleport
         private static readonly HashSet<string> DocExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".csv", ".rtf", ".odt", ".ods", ".odp", ".json", ".xml" };
         private static readonly HashSet<string> TextPreviewExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        { ".txt", ".md", ".json", ".csv", ".xml", ".log", ".ini", ".cfg", ".yml", ".yaml", ".toml", ".cs", ".js", ".ts", ".py", ".ps1", ".html", ".css", ".sql", ".sh", ".bat" };
+        { ".txt", ".md", ".json", ".csv", ".xml", ".log", ".ini", ".cfg", ".yml", ".yaml", ".toml", ".cs", ".js", ".jsx", ".ts", ".tsx", ".py", ".ps1", ".html", ".css", ".sql", ".sh", ".bat", ".lua", ".luau", ".rs", ".go", ".cpp", ".h", ".java", ".rb", ".php", ".env", ".gitignore" };
+
+        internal static bool IsCloudOnly(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            try
+            {
+                const int offline = 0x1000, recallOnOpen = 0x40000, recallOnRead = 0x400000;
+                return ((int)File.GetAttributes(ExtendedPath(path)) & (offline | recallOnOpen | recallOnRead)) != 0;
+            }
+            catch (Exception) { return false; }
+        }
 
         internal static bool IsTextPreviewable(string path)
         {
@@ -70,15 +83,27 @@ namespace FilePickerTeleport
             return !string.IsNullOrEmpty(ext) && TextPreviewExts.Contains(ext);
         }
 
+        internal static bool IsZipPreviewable(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            return string.Equals(Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase);
+        }
+
         // Reads a short text snippet for Quick Preview; handles UTF-8 boundaries & UTF-16 BOM, skips cloud/binary files.
         internal static string ReadTextSnippet(string path)
         {
+            string header;
+            return ReadTextSnippet(path, out header);
+        }
+
+        internal static string ReadTextSnippet(string path, out string header)
+        {
+            header = "Snippet";
             if (!IsTextPreviewable(path)) return null;
             try
             {
+                if (IsCloudOnly(path)) return null;
                 string extPath = ExtendedPath(path);
-                const int offline = 0x1000, recallOnOpen = 0x40000, recallOnRead = 0x400000;
-                if (((int)File.GetAttributes(extPath) & (offline | recallOnOpen | recallOnRead)) != 0) return null;
                 byte[] buf = new byte[1024];
                 int read;
                 using (var fs = new FileStream(extPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
@@ -88,12 +113,12 @@ namespace FilePickerTeleport
                 if (read >= 2 && buf[0] == 0xFF && buf[1] == 0xFE)
                 {
                     int len = (read - 2) & ~1;
-                    text = System.Text.Encoding.Unicode.GetString(buf, 2, len);
+                    text = Encoding.Unicode.GetString(buf, 2, len);
                 }
                 else if (read >= 2 && buf[0] == 0xFE && buf[1] == 0xFF)
                 {
                     int len = (read - 2) & ~1;
-                    text = System.Text.Encoding.BigEndianUnicode.GetString(buf, 2, len);
+                    text = Encoding.BigEndianUnicode.GetString(buf, 2, len);
                 }
                 else
                 {
@@ -113,15 +138,75 @@ namespace FilePickerTeleport
                             else valid = read;
                         }
                     }
-                    text = System.Text.Encoding.UTF8.GetString(buf, 0, valid);
+                    text = Encoding.UTF8.GetString(buf, 0, valid);
                 }
                 text = text.TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n').Trim();
                 if (text.Length == 0) return null;
                 string[] lines = text.Split('\n');
                 int take = Math.Min(lines.Length, 8);
+                bool more = lines.Length > 8 || read == buf.Length;
+                header = more ? "8+ lines" : (take == 1 ? "1 line" : take + " lines");
                 return string.Join("\n", lines, 0, take);
             }
             catch (Exception) { return null; }
+        }
+
+        // Peeks at the entries inside a .zip archive without extracting; skips cloud-only or corrupt archives.
+        internal static string ReadZipSnippet(string path, out string header)
+        {
+            header = null;
+            if (!IsZipPreviewable(path)) return null;
+            try
+            {
+                if (IsCloudOnly(path)) return null;
+                string extPath = ExtendedPath(path);
+                var names = new List<string>(8);
+                int total = 0;
+                using (var fs = new FileStream(extPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var zip = new ZipArchive(fs, ZipArchiveMode.Read, true))
+                {
+                    var entries = zip.Entries;
+                    for (int i = 0; i < entries.Count; i++)
+                    {
+                        string full = entries[i].FullName;
+                        if (string.IsNullOrEmpty(full) || full.EndsWith("/", StringComparison.Ordinal) || full.EndsWith("\\", StringComparison.Ordinal))
+                            continue;
+                        total++;
+                        if (names.Count < 6) names.Add(full);
+                    }
+                }
+                if (total == 0) return null;
+                header = total == 1 ? "1 file" : total + " files";
+                if (total > names.Count) names.Add("+" + (total - names.Count) + " more");
+                return string.Join("\n", names);
+            }
+            catch (Exception) { return null; }
+        }
+
+        // Keeps the first (newest / highest-ranked) file per distinct parent directory for Folder Picker mode.
+        internal static List<RecentFile> DedupeByFolder(IList<RecentFile> files)
+        {
+            var result = new List<RecentFile>();
+            if (files == null || files.Count == 0) return result;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < files.Count; i++)
+            {
+                RecentFile f = files[i];
+                string dir = null;
+                try { dir = Path.GetDirectoryName(f.Path); }
+                catch (Exception) { continue; }
+                if (string.IsNullOrEmpty(dir)) continue;
+                if (seen.Add(dir)) result.Add(f);
+            }
+            return result;
+        }
+
+        internal static string FolderName(string path)
+        {
+            string dir = Path.GetDirectoryName(path);
+            if (string.IsNullOrEmpty(dir)) return "";
+            string leaf = Path.GetFileName(dir);
+            return string.IsNullOrEmpty(leaf) ? dir : leaf;
         }
 
         internal static string ExtensionBadge(string path)
@@ -285,6 +370,59 @@ namespace FilePickerTeleport
             return leaf;
         }
 
+        private static bool HasNonAscii(string s)
+        {
+            for (int i = 0; i < s.Length; i++)
+                if (s[i] >= 128) return true;
+            return false;
+        }
+
+        // Strips diacritics (e.g. "héllo" -> "hello") with a fast ASCII bypass; maps folded indices back to source chars.
+        private static string FoldText(string text, out int[] indexMap)
+        {
+            if (string.IsNullOrEmpty(text) || !HasNonAscii(text))
+            {
+                indexMap = null;
+                return text ?? "";
+            }
+            var sb = new StringBuilder(text.Length);
+            var map = new List<int>(text.Length);
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c < 128)
+                {
+                    sb.Append(c);
+                    map.Add(i);
+                    continue;
+                }
+                string decomposed = c.ToString().Normalize(NormalizationForm.FormD);
+                bool added = false;
+                for (int j = 0; j < decomposed.Length; j++)
+                {
+                    if (CharUnicodeInfo.GetUnicodeCategory(decomposed[j]) != UnicodeCategory.NonSpacingMark)
+                    {
+                        sb.Append(decomposed[j]);
+                        map.Add(i);
+                        added = true;
+                    }
+                }
+                if (!added)
+                {
+                    sb.Append(c);
+                    map.Add(i);
+                }
+            }
+            indexMap = map.ToArray();
+            return sb.ToString();
+        }
+
+        private static string FoldQuery(string text)
+        {
+            int[] unused;
+            return FoldText(text, out unused);
+        }
+
         private static bool IsBoundary(string text, int index)
         {
             if (index <= 0) return true;
@@ -293,36 +431,43 @@ namespace FilePickerTeleport
             return char.IsLower(prev) && char.IsUpper(cur);
         }
 
-        // Tight fuzzy subsequence match (prefers word/camelCase starts; rejects wildly sparse matches).
+        // Tight fuzzy subsequence match (diacritic-insensitive, prefers word/camelCase starts; rejects wildly sparse matches).
         internal static bool TryFuzzyMatch(string text, string token, bool[] mask)
         {
-            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(token) || token.Length < 2 || token.Length > text.Length) return false;
-            int[] picks = new int[token.Length];
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(token)) return false;
+            int[] map;
+            string foldedText = FoldText(text, out map);
+            string foldedTok = FoldQuery(token);
+            if (foldedTok.Length < 2 || foldedTok.Length > foldedText.Length) return false;
+            int[] picks = new int[foldedTok.Length];
             // Pass 1: prefer word-boundary or consecutive matches without huge jumps.
             int ti = 0;
-            for (int i = 0; i < text.Length && ti < token.Length; i++)
+            for (int i = 0; i < foldedText.Length && ti < foldedTok.Length; i++)
             {
-                if (char.ToUpperInvariant(text[i]) != char.ToUpperInvariant(token[ti])) continue;
-                bool good = IsBoundary(text, i) || (ti > 0 && i == picks[ti - 1] + 1);
+                if (char.ToUpperInvariant(foldedText[i]) != char.ToUpperInvariant(foldedTok[ti])) continue;
+                bool good = IsBoundary(foldedText, i) || (ti > 0 && i == picks[ti - 1] + 1);
                 if (good && (ti == 0 || i - picks[ti - 1] <= 18)) picks[ti++] = i;
             }
-            if (ti < token.Length)
+            if (ti < foldedTok.Length)
             {
                 // Pass 2: greedy tight subsequence.
                 ti = 0;
-                for (int i = 0; i < text.Length && ti < token.Length; i++)
+                for (int i = 0; i < foldedText.Length && ti < foldedTok.Length; i++)
                 {
-                    if (char.ToUpperInvariant(text[i]) == char.ToUpperInvariant(token[ti]))
+                    if (char.ToUpperInvariant(foldedText[i]) == char.ToUpperInvariant(foldedTok[ti]))
                         picks[ti++] = i;
                 }
-                if (ti < token.Length) return false;
-                int span = picks[token.Length - 1] - picks[0] + 1;
-                if (span > token.Length * 3 + 6) return false;
+                if (ti < foldedTok.Length) return false;
+                int span = picks[foldedTok.Length - 1] - picks[0] + 1;
+                if (span > foldedTok.Length * 3 + 6) return false;
             }
             if (mask != null)
             {
                 for (int k = 0; k < picks.Length; k++)
-                    if (picks[k] < mask.Length) mask[picks[k]] = true;
+                {
+                    int orig = map == null ? picks[k] : map[picks[k]];
+                    if (orig < mask.Length) mask[orig] = true;
+                }
             }
             return true;
         }
@@ -330,20 +475,27 @@ namespace FilePickerTeleport
         internal static bool FillHighlightMask(string text, string query, bool[] mask)
         {
             if (string.IsNullOrEmpty(text) || string.IsNullOrWhiteSpace(query) || mask == null || mask.Length < text.Length) return false;
+            int[] map;
+            string foldedText = FoldText(text, out map);
             string[] tokens = query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             bool any = false;
             for (int t = 0; t < tokens.Length; t++)
             {
-                string tok = tokens[t];
+                string tok = FoldQuery(tokens[t]);
+                if (tok.Length == 0) continue;
                 int pos = 0;
                 bool literalHit = false;
-                while (pos < text.Length)
+                while (pos < foldedText.Length)
                 {
-                    int hit = text.IndexOf(tok, pos, StringComparison.OrdinalIgnoreCase);
+                    int hit = foldedText.IndexOf(tok, pos, StringComparison.OrdinalIgnoreCase);
                     if (hit < 0) break;
                     literalHit = true;
                     any = true;
-                    for (int k = hit; k < hit + tok.Length && k < mask.Length; k++) mask[k] = true;
+                    for (int k = hit; k < hit + tok.Length; k++)
+                    {
+                        int orig = map == null ? k : map[k];
+                        if (orig < mask.Length) mask[orig] = true;
+                    }
                     pos = hit + tok.Length;
                 }
                 if (!literalHit && tok.Length >= 2 && TryFuzzyMatch(text, tok, mask))
@@ -362,11 +514,13 @@ namespace FilePickerTeleport
             return MatchScore(path, root, query) > 0;
         }
 
-        // Higher score = stronger match (prefix > word-start > substring > folder > fuzzy initials). 0 = no match.
+        // Higher score = stronger match (prefix/exact-ext > word-start > substring > folder > fuzzy initials). 0 = no match.
         internal static int MatchScore(string path, string root, string query)
         {
             if (string.IsNullOrWhiteSpace(query)) return 1;
-            string name = Path.GetFileName(path) ?? "";
+            string rawName = Path.GetFileName(path) ?? "";
+            string name = FoldQuery(rawName);
+            string ext = Path.GetExtension(name) ?? "";
             string dir = Path.GetDirectoryName(path) ?? "";
             string scope = "";
             if (!string.IsNullOrEmpty(root))
@@ -388,13 +542,18 @@ namespace FilePickerTeleport
                 if (!string.IsNullOrEmpty(parentLeaf) && !string.Equals(parentLeaf, "Users", StringComparison.OrdinalIgnoreCase))
                     scope = parentLeaf + "\\" + scope;
             }
+            scope = FoldQuery(scope);
             string[] tokens = query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             int total = 0;
             for (int i = 0; i < tokens.Length; i++)
             {
-                string t = tokens[i];
+                string t = FoldQuery(tokens[i]);
+                if (t.Length == 0) continue;
+                bool exactExt = ext.Length > 1 && (string.Equals(ext, t, StringComparison.OrdinalIgnoreCase)
+                    || (t[0] != '.' && string.Equals(ext.Substring(1), t, StringComparison.OrdinalIgnoreCase)));
                 int nameHit = name.IndexOf(t, StringComparison.OrdinalIgnoreCase);
                 if (nameHit == 0) total += 100;
+                else if (exactExt) total += t[0] == '.' ? 100 : 90;
                 else if (nameHit > 0 && IsBoundary(name, nameHit)) total += 80;
                 else if (nameHit > 0) total += 60;
                 else if (scope.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0) total += 40;

@@ -164,8 +164,24 @@ namespace FilePickerTeleport
                 if (ClassName(hwnd, clsBuf) != "ComboBox") return true;
                 IntPtr res;
                 txtBuf.Clear();
-                if (Read(hwnd, 0x0d, new IntPtr(txtBuf.Capacity), txtBuf, 0x23, 100, out res) == IntPtr.Zero) return true;
-                string text = txtBuf.ToString();
+                string text = "";
+                if (Read(hwnd, 0x0d, new IntPtr(txtBuf.Capacity), txtBuf, 0x23, 100, out res) != IntPtr.Zero)
+                    text = txtBuf.ToString();
+                if (string.IsNullOrEmpty(text))
+                {
+                    IntPtr curSel;
+                    if (Send(hwnd, 0x0147, IntPtr.Zero, IntPtr.Zero, 0x23, 100, out curSel) != IntPtr.Zero && curSel.ToInt64() >= 0)
+                    {
+                        IntPtr lbLen;
+                        if (Send(hwnd, 0x0149, curSel, IntPtr.Zero, 0x23, 100, out lbLen) != IntPtr.Zero
+                            && lbLen.ToInt64() > 0 && lbLen.ToInt64() < txtBuf.Capacity)
+                        {
+                            txtBuf.Clear();
+                            if (Read(hwnd, 0x0148, curSel, txtBuf, 0x23, 100, out res) != IntPtr.Zero)
+                                text = txtBuf.ToString();
+                        }
+                    }
+                }
                 if (text.IndexOf("*.", StringComparison.Ordinal) < 0) return true;
                 found = ParseFilterExtensions(text);
                 return false;
@@ -209,6 +225,21 @@ namespace FilePickerTeleport
             string formatted = FormatMultiple(paths);
             if (String.IsNullOrEmpty(formatted)) return false;
             return WriteAndVerify(dialog, edit, formatted);
+        }
+
+        // Fills the parent folder of filePath into any File or Folder dialog (useful in Save As to jump directories).
+        public static bool FillFolder(IntPtr dialog, string filePath)
+        {
+            bool folder;
+            IntPtr edit = FindEdit(dialog, out folder);
+            if (edit == IntPtr.Zero || String.IsNullOrWhiteSpace(filePath) || filePath.IndexOf('\0') >= 0) return false;
+            string dir;
+            try { dir = Path.GetDirectoryName(filePath); }
+            catch (ArgumentException) { return false; }
+            catch (IOException) { return false; }
+            catch (NotSupportedException) { return false; }
+            if (String.IsNullOrEmpty(dir) || dir.Length > 32767) return false;
+            return WriteAndVerify(dialog, edit, dir);
         }
 
         public static bool Fill(IntPtr dialog, string path)

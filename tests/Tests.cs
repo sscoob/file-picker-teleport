@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -151,12 +152,18 @@ namespace FilePickerTeleport
             RecentFile longInspected = RecentFiles.InspectFile(longPath, true);
             Check(longInspected != null && longInspected.Path == longPath, "inspect long path works");
 
-            // Text snippet preview, fuzzy matching, dialog filter parsing, and multi-select formatting.
-            Check(RecentFiles.IsTextPreviewable("notes.md") && !RecentFiles.IsTextPreviewable("photo.png"), "text preview extension check");
+            // Text snippet preview, ZIP archive preview, fuzzy matching, folder dedupe, dialog filter parsing, and multi-select formatting.
+            Check(RecentFiles.IsTextPreviewable("notes.md") && RecentFiles.IsTextPreviewable("script.luau") && RecentFiles.IsTextPreviewable("App.tsx") && !RecentFiles.IsTextPreviewable("photo.png"), "text preview extension check");
             string snippetFile = Path.Combine(root, "snippet.txt");
             File.WriteAllText(snippetFile, "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10");
-            string snip = RecentFiles.ReadTextSnippet(snippetFile);
-            Check(snip != null && snip.StartsWith("line1\n") && snip.Contains("line8") && !snip.Contains("line9"), "text snippet capped at 8 lines");
+            string snipHeader;
+            string snip = RecentFiles.ReadTextSnippet(snippetFile, out snipHeader);
+            Check(snip != null && snip.StartsWith("line1\n") && snip.Contains("line8") && !snip.Contains("line9") && snipHeader == "8+ lines", "text snippet capped at 8 lines with header");
+            string shortSnipFile = Path.Combine(root, "short.txt");
+            File.WriteAllText(shortSnipFile, "one\ntwo\nthree");
+            string shortHeader;
+            string shortSnip = RecentFiles.ReadTextSnippet(shortSnipFile, out shortHeader);
+            Check(shortSnip == "one\ntwo\nthree" && shortHeader == "3 lines", "short text snippet exact line count header");
             string utf16File = Path.Combine(root, "utf16.txt");
             File.WriteAllText(utf16File, "hello utf16\nsecond line", System.Text.Encoding.Unicode);
             string utf16Snip = RecentFiles.ReadTextSnippet(utf16File);
@@ -168,6 +175,39 @@ namespace FilePickerTeleport
             string binFile = Path.Combine(root, "bin.txt");
             File.WriteAllBytes(binFile, new byte[] { 65, 0, 66, 67 });
             Check(RecentFiles.ReadTextSnippet(binFile) == null, "binary file rejected from text snippet");
+
+            // ZIP archive preview (real archive + corrupt fallback).
+            string zipFile = Path.Combine(root, "bundle.zip");
+            using (var zfs = new FileStream(zipFile, FileMode.Create, FileAccess.Write))
+            using (var zip = new ZipArchive(zfs, ZipArchiveMode.Create, false))
+            {
+                zip.CreateEntry("folder/");
+                for (int zi = 1; zi <= 10; zi++)
+                {
+                    var ze = zip.CreateEntry("folder/file" + zi + ".txt");
+                    using (var sw = new StreamWriter(ze.Open())) sw.Write("hi");
+                }
+            }
+            string zipHeader;
+            string zipSnip = RecentFiles.ReadZipSnippet(zipFile, out zipHeader);
+            Check(zipHeader == "10 files" && zipSnip != null && zipSnip.Contains("folder/file1.txt") && zipSnip.Contains("+4 more"), "zip snippet lists entries and count");
+            string badZip = Path.Combine(root, "corrupt.zip");
+            File.WriteAllText(badZip, "not a real zip");
+            string badHeader;
+            Check(RecentFiles.ReadZipSnippet(badZip, out badHeader) == null, "corrupt zip returns null safely");
+
+            // Smart Folder Picker deduplication.
+            var dupes = new List<RecentFile>
+            {
+                new RecentFile { Path = Path.Combine(rootA, "newest.png") },
+                new RecentFile { Path = Path.Combine(rootA, "older.png") },
+                new RecentFile { Path = Path.Combine(rootB, "clip.mp4") },
+                new RecentFile { Path = Path.Combine(rootA.ToUpperInvariant(), "case.txt") }
+            };
+            List<RecentFile> deduped = RecentFiles.DedupeByFolder(dupes);
+            Check(deduped.Count == 2 && deduped[0].Path == dupes[0].Path && deduped[1].Path == dupes[2].Path, "dedupe by folder keeps newest per distinct dir");
+            Check(RecentFiles.FolderName(@"C:\Users\Demo\Exports\logo.png") == "Exports", "folder name extracts leaf");
+            Check(RecentFiles.FolderName(@"C:\logo.png") == @"C:\", "folder name handles drive root");
 
             Check(RecentFiles.ExtensionBadge("photo.png") == "PNG", "extension badge png");
             Check(RecentFiles.ExtensionBadge("notes.markdown") == "MARK", "extension badge capped at 4");
@@ -185,7 +225,7 @@ namespace FilePickerTeleport
             string u3 = RecentFiles.UniqueFilePath(rootA, "clip", ".png");
             Check(u3 == Path.Combine(rootA, "clip (3).png"), "unique path increments again");
 
-            // Ranked fuzzy search and highlight mask.
+            // Ranked fuzzy search, diacritic folding, exact extension boost, and highlight mask.
             int sPrefix = RecentFiles.MatchScore(@"C:\Downloads\final_cut.png", @"C:\Downloads", "fin");
             int sWord = RecentFiles.MatchScore(@"C:\Downloads\hello final cut.png", @"C:\Downloads", "fin");
             int sSub = RecentFiles.MatchScore(@"C:\Downloads\myfinal.png", @"C:\Downloads", "fin");
@@ -194,8 +234,16 @@ namespace FilePickerTeleport
             Check(sPrefix > sWord && sWord > sSub && sSub > sFolder && sFolder > sFuzzy && sFuzzy > 0, "ranked match score ordering");
             Check(RecentFiles.MatchScore(@"C:\Downloads\hello final cut.png", @"C:\Downloads", "hfc") > 0, "fuzzy initials match");
             Check(RecentFiles.MatchScore(@"C:\Downloads\a_very_long_unrelated_filename_z.txt", @"C:\Downloads", "az") == 0, "fuzzy rejects wildly sparse match");
+            Check(RecentFiles.MatchScore(@"C:\Downloads\h" + "\u00E9" + "llo final cut.png", @"C:\Downloads", "hello") == 100, "diacritic-insensitive prefix match");
+            Check(RecentFiles.MatchScore(@"C:\Downloads\r" + "\u00E9" + "sum" + "\u00E9" + ".pdf", @"C:\Downloads", "resume") == 100, "diacritic-insensitive resume match");
+            int sExactExt = RecentFiles.MatchScore(@"C:\Downloads\photo.png", @"C:\Downloads", "png");
+            int sMidPng = RecentFiles.MatchScore(@"C:\Downloads\my_png_backup.zip", @"C:\Downloads", "png");
+            Check(sExactExt > sMidPng, "exact extension ranks above mid-word match");
             var hlMask = new bool["poster draft.png".Length];
             Check(RecentFiles.FillHighlightMask("poster draft.png", "pd", hlMask) && hlMask[0] && hlMask[7] && !hlMask[1], "fuzzy highlight mask marks initials");
+            string accented = "h\u00E9llo final cut.png";
+            var accentMask = new bool[accented.Length];
+            Check(RecentFiles.FillHighlightMask(accented, "hello", accentMask) && accentMask[0] && accentMask[1] && accentMask[4] && !accentMask[5], "diacritic highlight mask marks accented chars");
 
             // Dialog extension filter parsing.
             var imgFilter = FileDialogFiller.ParseFilterExtensions("Images (*.png; *.jpg; *.webp)");
@@ -342,6 +390,11 @@ namespace FilePickerTeleport
                             return true;
                         }, IntPtr.Zero);
                         Check(found, kind + " independent readback");
+                        if (kind == "save")
+                        {
+                            // Also verify Shift+Enter parent-folder fill into a real Save dialog.
+                            Check(FileDialogFiller.FillFolder(window, path), "save FillFolder");
+                        }
                     }
                     if (kind == "other")
                     {

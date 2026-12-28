@@ -92,9 +92,15 @@ namespace FilePickerTeleport
                     catch (Exception) { }
                 }
             };
-            folders.KeyDown += delegate(object o, KeyEventArgs e)
+            folders.PreviewKeyDown += delegate(object o, KeyEventArgs e)
             {
                 if (e.Key == Key.Delete && folders.SelectedItem != null) { RemoveFolder(); e.Handled = true; }
+                else if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0 && folders.SelectedIndex >= 0)
+                {
+                    Key k = e.Key == Key.System ? e.SystemKey : e.Key;
+                    if (k == Key.Up) { MoveFolder(-1); e.Handled = true; }
+                    else if (k == Key.Down) { MoveFolder(1); e.Handled = true; }
+                }
             };
             dropZone.DragEnter += OnFolderDragOver;
             dropZone.DragOver += OnFolderDragOver;
@@ -177,6 +183,7 @@ namespace FilePickerTeleport
         {
             recording = true;
             app.ReleaseHotkey(); // so the current shortcut can be pressed here
+            hotkey.Tag = "Recording";
             hotkey.Content = "Press shortcut\u2026";
             SetError("Use Ctrl, Alt or Win with another key. Esc cancels.");
         }
@@ -185,6 +192,7 @@ namespace FilePickerTeleport
         {
             if (!recording) return;
             recording = false;
+            hotkey.Tag = null;
             SetError(app.ApplyHotkey() ? "" : Taken);
             ShowHotkey();
         }
@@ -205,6 +213,7 @@ namespace FilePickerTeleport
             app.Settings.Modifiers = mods;
             app.Settings.Key = key;
             recording = false;
+            hotkey.Tag = null;
             if (app.ApplyHotkey()) SaveSettings();
             else
             {
@@ -292,6 +301,20 @@ namespace FilePickerTeleport
             if (!added) return;
             SaveSettings();
             ShowFolders();
+        }
+
+        private void MoveFolder(int delta)
+        {
+            int idx = folders.SelectedIndex;
+            int next = idx + delta;
+            if (idx < 0 || next < 0 || next >= app.Settings.Folders.Count) return;
+            string item = app.Settings.Folders[idx];
+            app.Settings.Folders.RemoveAt(idx);
+            app.Settings.Folders.Insert(next, item);
+            SaveSettings();
+            ShowFolders();
+            folders.SelectedIndex = next;
+            folders.ScrollIntoView(folders.SelectedItem);
         }
 
         private void RemoveFolder()

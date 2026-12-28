@@ -14,7 +14,7 @@ function Invoke-Csc {
 
 if ($Test) {
     Invoke-Csc /target:exe /out:bin\tests.exe /win32manifest:src\app.manifest `
-        /r:System.Windows.Forms.dll /r:WindowsBase.dll /r:System.Web.Extensions.dll `
+        /r:System.Windows.Forms.dll /r:WindowsBase.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll `
         src\AssemblyInfo.cs src\RecentFiles.cs src\FileDialogFiller.cs src\Settings.cs tests\*.cs
     if ($NoUi) { & .\bin\tests.exe --no-ui } else { & .\bin\tests.exe }
     if ($LASTEXITCODE) { throw "Tests failed" }
@@ -22,5 +22,5 @@ if ($Test) {
 
 Invoke-Csc /target:winexe /out:bin\FilePickerTeleport.exe /win32manifest:src\app.manifest /win32icon:src\app.ico `
     /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll `
-    /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll src\*.cs
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll src\*.cs
 Write-Host "Built bin\FilePickerTeleport.exe"
